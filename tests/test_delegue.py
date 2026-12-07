@@ -1,0 +1,168 @@
+import json
+import time
+from datetime import date
+from pathlib import Path
+
+import pytest
+from conftest import git
+
+from moniteur.delegue import Resultat, analyser_delai, deleguer, main
+from moniteur.journal import fichier_du_jour
+
+FAUX = Path(__file__).parent / "faux_agent.py"
+
+
+@pytest.fixture(autouse=True)
+def faux_agents(monkeypatch):
+    FAUX.chmod(0o755)
+    monkeypatch.setenv("LABO_IA_CODEX", str(FAUX))
+    monkeypatch.setenv("LABO_IA_AGY", str(FAUX))
+    monkeypatch.setenv("FAUX_AGENT_MODE", "ok")
+    monkeypatch.setenv("FAUX_AGENT_FORMAT", "codex")
+
+
+@pytest.fixture
+def consigne(tmp_path):
+    fichier = tmp_path / "consigne.md"
+    fichier.write_text("Écris bonjour.txt.\n", encoding="utf-8")
+    return fichier
+
+
+def _journal(cfg):
+    chemin = fichier_du_jour(date.today().isoformat(), cfg)
+    return [json.loads(l) for l in chemin.read_text(encoding="utf-8").splitlines()] if chemin.exists() else []
+
+
+def _deleguer(cfg, consigne, depot=None, agent="codex", titre="essai", **options):
+    defauts = {"lecture": False, "recherche": False, "depuis": None, "effort": "low", "delai_s": 60}
+    return deleguer(agent, "test", titre, consigne, depot=depot, cfg=cfg, **{**defauts, **options})
+
+
+def test_developpement_bout_en_bout(depot, cfg_labo, consigne):
+    resultat = _deleguer(cfg_labo, consigne, depot)
+    assert isinstance(resultat, Resultat) and resultat.ok
+    assert resultat.branche == "ia/codex/essai"
+    assert git(depot, "show", "ia/codex/essai:bonjour.txt") == "bonjour"
+    dossier = resultat.rapport.parent
+    assert dossier.parent == cfg_labo.hub / "delegations" / "test"
+    assert dossier.name.endswith("-codex-essai")
+    rapport = resultat.rapport.read_text(encoding="utf-8")
+    assert "bonjour.txt" in rapport and "succès" in rapport
+    assert "La commande `ls` affiche le fichier `a.txt`." in rapport
+    assert (dossier / "consigne.md").read_text(encoding="utf-8") == "Écris bonjour.txt.\n"
+    notes = (cfg_labo.hub / "delegations" / "test" / "notes-equipe.md").read_text(encoding="utf-8")
+    assert "— Codex (essai)" in notes and "Le fichier bonjour.txt est prêt." in notes
+    journal = _journal(cfg_labo)
+    assert journal[0]["type"] == "delegation" and journal[0]["resume"] == "Claude → Codex : essai"
+    assert (journal[1]["type"], journal[1]["statut"]) == ("statut", "actif")
+    assert any(e["type"] == "action" and e["resume"] == "Lance ls" for e in journal)
+    assert (journal[-1]["type"], journal[-1]["statut"]) == ("statut", "inactif")
+    assert all(e["agent"] == "codex" for e in journal)
+    assert not (cfg_labo.dossier / "clones" / "mon-projet-essai").exists()
+
+
+def test_relais_depuis_autre_agent(depot, cfg_labo, consigne, monkeypatch):
+    assert _deleguer(cfg_labo, consigne, depot).ok
+    monkeypatch.setenv("FAUX_AGENT_FORMAT", "agy")
+    resultat = _deleguer(cfg_labo, consigne, depot, agent="antigravity", titre="relecture-essai",
+                         lecture=True, depuis="ia/codex/essai")
+    assert resultat.ok and resultat.branche is None
+    relais = [e for e in _journal(cfg_labo) if e["agent"] == "antigravity" and e["type"] == "delegation"]
+    assert relais[0]["resume"] == "Codex → Antigravity : relecture-essai"
+    assert "ia/antigravity/relecture-essai" not in git(depot, "branch", "--list")
+    assert "Le répertoire courant contient" in resultat.rapport.read_text(encoding="utf-8")
+
+
+def test_recherche(cfg_labo, consigne, monkeypatch):
+    monkeypatch.setenv("FAUX_AGENT_FORMAT", "agy")
+    resultat = _deleguer(cfg_labo, consigne, agent="antigravity", titre="flux rss", recherche=True)
+    assert resultat.ok and resultat.branche is None
+    assert resultat.rapport.parent.name.endswith("-antigravity-flux-rss")
+
+
+def test_echec_agent(depot, cfg_labo, consigne, monkeypatch):
+    monkeypatch.setenv("FAUX_AGENT_MODE", "echec")
+    resultat = _deleguer(cfg_labo, consigne, depot)
+    assert not resultat.ok and resultat.branche is None
+    rapport = resultat.rapport.read_text(encoding="utf-8")
+    assert "échec" in rapport and "erreur simulée" in rapport
+    clone = cfg_labo.dossier / "clones" / "mon-projet-essai"
+    assert clone.is_dir() and str(clone) in rapport
+    assert (_journal(cfg_labo)[-1]["type"], _journal(cfg_labo)[-1]["statut"]) == ("statut", "inactif")
+    assert "ia/codex/essai" not in git(depot, "branch", "--list")
+
+
+def test_delai_depasse(depot, cfg_labo, consigne, monkeypatch):
+    monkeypatch.setenv("FAUX_AGENT_MODE", "dort")
+    debut = time.monotonic()
+    resultat = _deleguer(cfg_labo, consigne, depot, delai_s=2)
+    assert time.monotonic() - debut < 10
+    assert not resultat.ok
+    assert "délai" in resultat.rapport.read_text(encoding="utf-8")
+
+
+def test_main_modifie_pendant_la_delegation(depot, cfg_labo, consigne, monkeypatch):
+    import moniteur.delegue as delegue
+
+    original = delegue.finaliser
+
+    def finaliser_et_modifier_main(espace):
+        (depot / "intrus.txt").write_text("!\n", encoding="utf-8")
+        git(depot, "add", "intrus.txt")
+        git(depot, "commit", "-q", "-m", "intrus")
+        return original(espace)
+
+    monkeypatch.setattr(delegue, "finaliser", finaliser_et_modifier_main)
+    resultat = _deleguer(cfg_labo, consigne, depot)
+    assert not resultat.ok
+    assert any(e["type"] == "erreur" and "main a été modifié" in e["resume"] for e in _journal(cfg_labo))
+
+
+def test_rapport_masque(depot, cfg_labo, tmp_path):
+    consigne = tmp_path / "secrete.md"
+    consigne.write_text("Utilise la clé sk-abcdefghijklmnopqrstuvwx\n", encoding="utf-8")
+    resultat = _deleguer(cfg_labo, consigne, depot)
+    for fichier in ("consigne.md", "rapport.md"):
+        assert "sk-abcdefghijklmnopqrstuvwx" not in (resultat.rapport.parent / fichier).read_text(encoding="utf-8")
+
+
+def test_deux_delegations_meme_minute(depot, cfg_labo, consigne):
+    premiere = _deleguer(cfg_labo, consigne, depot)
+    seconde = _deleguer(cfg_labo, consigne, depot)
+    assert premiere.rapport.parent != seconde.rapport.parent
+    assert seconde.branche == "ia/codex/essai-2"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["codex", "--chantier", "c", "--titre", "t", "--consigne", "c.md"],
+        ["codex", "--chantier", "c", "--titre", "t", "--consigne", "c.md", "--repo", ".", "--recherche"],
+        ["codex", "--chantier", "c", "--titre", "t", "--consigne", "c.md", "--recherche", "--lecture"],
+        ["gemini", "--chantier", "c", "--titre", "t", "--consigne", "c.md", "--recherche"],
+    ],
+)
+def test_modes_exclusifs(arguments):
+    with pytest.raises(SystemExit) as erreur:
+        main(arguments)
+    assert erreur.value.code == 2
+
+
+def test_main_bout_en_bout(depot, cfg_labo, consigne, monkeypatch, capsys):
+    monkeypatch.setenv("LABO_IA_DIR", str(cfg_labo.dossier))
+    cfg_labo.dossier.mkdir(parents=True, exist_ok=True)
+    (cfg_labo.dossier / "config.toml").write_text(f'hub = "{cfg_labo.hub}"\n', encoding="utf-8")
+    code = main(["codex", "--chantier", "test", "--titre", "cli", "--consigne", str(consigne), "--repo", str(depot),
+                 "--effort", "low", "--delai", "1m"])
+    assert code == 0
+    assert "rapport.md" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("texte,secondes", [("30m", 1800), ("90s", 90), ("1h", 3600)])
+def test_analyser_delai(texte, secondes):
+    assert analyser_delai(texte) == secondes
+
+
+def test_analyser_delai_invalide():
+    with pytest.raises(ValueError):
+        analyser_delai("demain")
