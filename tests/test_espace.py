@@ -1,0 +1,125 @@
+from conftest import git
+
+from moniteur.espace import (
+    copier_equipe,
+    finaliser,
+    lire_a_transmettre,
+    main_intact,
+    nettoyer,
+    preparer_espace,
+)
+
+
+def test_clone_sans_remote(depot, cfg_labo):
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    assert espace.dossier == cfg_labo.dossier / "clones" / "mon-projet-x"
+    assert git(espace.dossier, "remote") == ""
+    assert git(espace.dossier, "branch", "--show-current") == "ia/codex/x"
+    assert espace.branche == "ia/codex/x"
+    assert espace.base_main == git(depot, "rev-parse", "main")
+    assert git(espace.dossier, "config", "commit.gpgsign") == "false"
+
+
+def test_slug_deja_pris(depot, cfg_labo):
+    premier = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    second = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    assert premier.branche == "ia/codex/x"
+    assert second.branche == "ia/codex/x-2"
+    assert second.dossier.name == "mon-projet-x-2"
+
+
+def test_slug_pris_par_une_branche_du_depot(depot, cfg_labo):
+    git(depot, "branch", "ia/codex/x")
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    assert espace.branche == "ia/codex/x-2"
+
+
+def test_depuis_branche(depot, cfg_labo):
+    git(depot, "switch", "-q", "-c", "ia/codex/x")
+    (depot / "code.py").write_text("print('codex')\n", encoding="utf-8")
+    git(depot, "add", "code.py")
+    git(depot, "commit", "-q", "-m", "travail de codex")
+    git(depot, "switch", "-q", "main")
+    espace = preparer_espace("relecture", "antigravity", "relire-x", cfg_labo, depot, depuis="ia/codex/x")
+    assert (espace.dossier / "code.py").is_file()
+    assert espace.branche == "ia/antigravity/relire-x"
+
+
+def test_finaliser_rapatrie(depot, cfg_labo):
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    (espace.dossier / "nouveau.py").write_text("x = 1\n", encoding="utf-8")
+    stat = finaliser(espace)
+    assert "nouveau.py" in stat
+    assert git(depot, "rev-parse", "--verify", "ia/codex/x")
+    assert git(depot, "show", "ia/codex/x:nouveau.py") == "x = 1"
+    assert git(depot, "rev-parse", "main") == espace.base_main
+    assert main_intact(espace)
+
+
+def test_finaliser_garde_les_commits_de_l_agent(depot, cfg_labo):
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    (espace.dossier / "a.py").write_text("a = 1\n", encoding="utf-8")
+    git(espace.dossier, "add", "a.py")
+    git(espace.dossier, "commit", "-q", "-m", "commit de l'agent")
+    finaliser(espace)
+    sujets = git(depot, "log", "--format=%s", "ia/codex/x").splitlines()
+    assert sujets[0] == "commit de l'agent"
+
+
+def test_main_modifie_detecte(depot, cfg_labo):
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    (depot / "intrus.txt").write_text("!\n", encoding="utf-8")
+    git(depot, "add", "intrus.txt")
+    git(depot, "commit", "-q", "-m", "modification de main")
+    assert not main_intact(espace)
+
+
+def test_relecture_ne_rapatrie_rien(depot, cfg_labo):
+    espace = preparer_espace("relecture", "antigravity", "r", cfg_labo, depot)
+    (espace.dossier / "note.txt").write_text("avis\n", encoding="utf-8")
+    assert finaliser(espace) == ""
+    assert "ia/antigravity/r" not in git(depot, "branch", "--list")
+
+
+def test_equipe_exclue(depot, cfg_labo, tmp_path):
+    chantier = tmp_path / "hub" / "delegations" / "c"
+    chantier.mkdir(parents=True)
+    (chantier / "notes-equipe.md").write_text("# notes\n", encoding="utf-8")
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    copier_equipe(espace, chantier)
+    assert (espace.dossier / ".equipe" / "notes-equipe.md").read_text(encoding="utf-8") == "# notes\n"
+    assert git(espace.dossier, "status", "--porcelain") == ""
+
+
+def test_equipe_chantier_absent(depot, cfg_labo, tmp_path):
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    copier_equipe(espace, tmp_path / "inexistant")
+    assert (espace.dossier / ".equipe").is_dir()
+
+
+def test_a_transmettre(cfg_labo):
+    espace = preparer_espace("recherche", "antigravity", "r", cfg_labo)
+    assert lire_a_transmettre(espace) is None
+    (espace.dossier / ".equipe").mkdir(exist_ok=True)
+    (espace.dossier / ".equipe" / "a-transmettre.md").write_text("Le flux est /rss.xml\n", encoding="utf-8")
+    assert lire_a_transmettre(espace) == "Le flux est /rss.xml\n"
+    nettoyer(espace)
+
+
+def test_recherche_dossier_vide(cfg_labo):
+    espace = preparer_espace("recherche", "antigravity", "r", cfg_labo)
+    assert espace.dossier.is_dir() and list(espace.dossier.iterdir()) == []
+    assert (espace.branche, espace.depot, espace.base_main) == (None, None, None)
+    assert finaliser(espace) == ""
+    assert main_intact(espace)
+    nettoyer(espace)
+    assert not espace.dossier.exists()
+
+
+def test_mode_inconnu(cfg_labo, depot):
+    import pytest
+
+    with pytest.raises(ValueError):
+        preparer_espace("sieste", "codex", "x", cfg_labo, depot)
+    with pytest.raises(ValueError):
+        preparer_espace("developpement", "codex", "x", cfg_labo, None)

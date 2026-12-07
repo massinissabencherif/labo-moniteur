@@ -1,0 +1,121 @@
+"""Binaires, environnement, consignes et lignes de commande des agents délégués (Codex, Antigravity)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+from moniteur.espace import Espace
+
+_VERSION_CODEX = re.compile(r"openai\.chatgpt-([\d.]+)-darwin-arm64")
+
+# Commandes autorisées à Antigravity, par mode. Jamais de push, de remote, de SSH ni de joker.
+_COMMANDES_LECTURE = (
+    "git status", "git diff", "git log", "git show", "git branch", "git rev-parse", "git ls-files",
+    "ls", "cat", "head", "tail", "wc", "rg",
+)
+_COMMANDES_ECRITURE = (
+    "git add", "git commit", "git checkout", "git switch", "git restore", "git stash", "git mv", "git rm",
+    "python3", "python", "pytest", "uv run",
+)
+ALLOW_AGY: tuple[str, ...] = tuple(f"command({c})" for c in _COMMANDES_LECTURE + _COMMANDES_ECRITURE)
+DENY_AGY: tuple[str, ...] = (
+    "command(git push)", "command(git remote)", "command(ssh)", "command(scp)", "command(sftp)", "command(rsync)",
+    "command(curl)", "command(wget)", "command(sudo)",
+)
+
+
+def trouver_codex() -> Path:
+    """Binaire Codex : $LABO_IA_CODEX, sinon celui de la version la plus récente de l'extension VS Code."""
+    if os.environ.get("LABO_IA_CODEX"):
+        return Path(os.environ["LABO_IA_CODEX"])
+    candidats = []
+    racine = Path.home() / ".vscode" / "extensions"
+    for binaire in racine.glob("openai.chatgpt-*-darwin-arm64/bin/macos-aarch64/codex"):
+        version = _VERSION_CODEX.search(binaire.parts[-4])
+        if version and binaire.is_file():
+            candidats.append((tuple(int(p) for p in version.group(1).split(".")), binaire))
+    if not candidats:
+        raise FileNotFoundError(f"Codex introuvable : aucune extension OpenAI dans {racine}")
+    return max(candidats)[1]
+
+
+def trouver_agy() -> Path:
+    """Binaire Antigravity : $LABO_IA_AGY, sinon ~/.gemini/bin/agy."""
+    if os.environ.get("LABO_IA_AGY"):
+        return Path(os.environ["LABO_IA_AGY"])
+    binaire = Path.home() / ".gemini" / "bin" / "agy"
+    if not binaire.is_file():
+        raise FileNotFoundError(f"Antigravity introuvable : {binaire} n'existe pas")
+    return binaire
+
+
+def env_agent() -> dict[str, str]:
+    """Environnement de l'agent : sans agent SSH, et git incapable d'utiliser SSH ou de demander un mot de passe."""
+    env = {k: v for k, v in os.environ.items() if k != "SSH_AUTH_SOCK"}
+    env["GIT_SSH_COMMAND"] = "false"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return env
+
+
+def preambule(agent: str, mode: str) -> str:
+    """Règles fixes placées en tête de chaque consigne."""
+    nom = {"codex": "Codex", "antigravity": "Antigravity"}.get(agent, agent)
+    roles = {
+        "developpement": "Tu travailles en mode développement sur une branche dédiée d'un clone isolé du dépôt. "
+                         "Commite ton travail sur cette branche.",
+        "relecture": "Tu travailles en mode relecture, en lecture seule : ne modifie aucun fichier du dépôt.",
+        "recherche": "Tu travailles en mode recherche : aucun dépôt, donne des sources vérifiables.",
+    }
+    return "\n".join([
+        f"# Règles de l'équipe IA du labo (tu es {nom}, sous la direction de Claude, architecte)",
+        "",
+        roles[mode],
+        "",
+        "Interdictions absolues :",
+        "- ne jamais faire de git push ni modifier les remotes ;",
+        "- ne jamais toucher à la branche main ;",
+        "- ne jamais accéder au VPS, à SSH ou à un serveur distant ;",
+        "- ne jamais lire ni afficher un fichier .env ou un secret ;",
+        "- ne jamais installer de logiciel global.",
+        "",
+        "Travail en équipe :",
+        "- lis d'abord le dossier .equipe/ : consignes, rapports et notes des autres IA du chantier ;",
+        "- écris dans .equipe/a-transmettre.md ce que les autres IA doivent savoir (découvertes, pièges, décisions).",
+        "",
+        "Termine par un compte rendu en français : ce qui est fait, ce qui reste, les points d'attention.",
+        "",
+        "---",
+        "",
+    ])
+
+
+def settings_agy(mode: str, dossier: Path) -> str:
+    """Réglages de permissions d'Antigravity pour un espace donné (chemins absolus, jamais de joker)."""
+    dossier = Path(dossier).resolve()
+    allow = [f"read_file({dossier})", *(f"command({c})" for c in _COMMANDES_LECTURE)]
+    if mode == "developpement":
+        allow += [f"write_file({dossier})", *(f"command({c})" for c in _COMMANDES_ECRITURE)]
+    else:
+        allow.append(f"write_file({dossier / '.equipe'})")
+    return json.dumps({"permissions": {"allow": allow, "deny": list(DENY_AGY)}}, ensure_ascii=False)
+
+
+def commande_codex(espace: Espace, effort: str, sortie: Path) -> list[str]:
+    bac_a_sable = "workspace-write" if espace.mode == "developpement" else "read-only"
+    return [
+        str(trouver_codex()), "exec", "--json", "--skip-git-repo-check", "-C", str(espace.dossier),
+        "-s", bac_a_sable, "-c", f"model_reasoning_effort={effort}", "-o", str(sortie),
+    ]
+
+
+def commande_agy(espace: Espace, effort: str, delai_s: int) -> list[str]:
+    # Le mode « plan » n'exécute rien : hors développement on garde le mode par défaut, borné par les permissions.
+    mode = ["--mode", "accept-edits"] if espace.mode == "developpement" else []
+    return [
+        str(trouver_agy()), "--output-format", "stream-json", "--sandbox", *mode,
+        "--effort", effort, "--settings", settings_agy(espace.mode, espace.dossier),
+        "--print-timeout", f"{delai_s}s", "-p",
+    ]
