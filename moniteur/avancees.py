@@ -21,14 +21,15 @@ def derniers_commits(depots: Iterable[Path], n: int = 10) -> list[dict]:
 
     commits = []
     for depot in depots:
-        chemin = Path(depot)
+        chemin = Path(depot).expanduser()
         try:
             resultat = subprocess.run(
                 ["git", "log", "-n", str(n), "--format=%cI%x09%s"],
                 cwd=chemin,
                 check=False,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
             )
         except OSError:
             continue
@@ -86,7 +87,7 @@ def progression(fiche: Path) -> dict:
         if correspondance.group(2).lower() == "x":
             resultat["faites"] += 1
         elif resultat["prochaine"] is None:
-            resultat["prochaine"] = correspondance.group(3)
+            resultat["prochaine"] = correspondance.group(3).strip()
 
     return resultat
 
@@ -103,7 +104,7 @@ def avancees(cfg: Config) -> dict:
         if chemin_resolu in deja_vus:
             continue
         deja_vus.add(chemin_resolu)
-        depots.append(depot)
+        depots.append(chemin_resolu)
 
     fiche = cfg.hub / "projets" / f"{cfg.projet_courant}.md"
     return {

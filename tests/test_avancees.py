@@ -23,7 +23,7 @@ def test_progression_fiche_reelle():
 def test_progression_etape_faite(tmp_path):
     fiche = tmp_path / "projet.md"
     fiche.write_text(
-        "## Étapes\n\n1. [ ] a\n2. [x] b\n3. [ ] c\n",
+        "## Étapes\n\n1. [ ] a   \n2. [x] b\n3. [ ] c\n",
         encoding="utf-8",
     )
 
@@ -33,6 +33,31 @@ def test_progression_etape_faite(tmp_path):
         "total": 3,
         "prochaine": "a",
     }
+
+
+def test_progression_majuscule_et_tout_coche(tmp_path):
+    fiche = tmp_path / "projet.md"
+    fiche.write_text(
+        "## Étapes\n\n1. [X] première\n2. [x] seconde\n",
+        encoding="utf-8",
+    )
+
+    assert progression(fiche) == {
+        "nom": "projet",
+        "faites": 2,
+        "total": 2,
+        "prochaine": None,
+    }
+
+
+def test_progression_sous_niveau_ignore(tmp_path):
+    fiche = tmp_path / "projet.md"
+    fiche.write_text(
+        "## Étapes\n\n1. [ ] étape\n   1. [ ] sous-étape\n",
+        encoding="utf-8",
+    )
+
+    assert progression(fiche)["total"] == 1
 
 
 def test_progression_section_suivante_ignoree(tmp_path):
@@ -97,6 +122,30 @@ def test_commits_depots_invalides_ignores(tmp_path):
     ) == []
 
 
+def test_commit_non_utf8(tmp_path):
+    depot = tmp_path / "latin1"
+    _creer_depot(depot)
+    (depot / "historique.txt").write_text("contenu\n", encoding="utf-8")
+    message = tmp_path / "message.txt"
+    message.write_bytes(b"sujet non utf-8 : \xff\n")
+    git(depot, "add", "historique.txt")
+    git(
+        depot,
+        "-c",
+        "i18n.commitEncoding=latin1",
+        "commit",
+        "-q",
+        "-F",
+        str(message),
+    )
+    git(depot, "config", "i18n.logOutputEncoding", "latin1")
+
+    resultat = derniers_commits([depot])
+
+    assert len(resultat) == 1
+    assert resultat[0]["sujet"].startswith("sujet non utf-8")
+
+
 def test_avancees_dedoublonne(cfg_labo, monkeypatch):
     _creer_depot(cfg_labo.hub)
     _committer(
@@ -105,7 +154,14 @@ def test_avancees_dedoublonne(cfg_labo, monkeypatch):
         "2026-01-01T12:00:00+01:00",
         monkeypatch,
     )
-    cfg = replace(cfg_labo, racines=(cfg_labo.hub, cfg_labo.hub.resolve()))
+    cfg = replace(
+        cfg_labo,
+        racines=(
+            cfg_labo.hub,
+            cfg_labo.hub.resolve(),
+            cfg_labo.hub / ".." / cfg_labo.hub.name,
+        ),
+    )
 
     resultat = avancees(cfg)
 
