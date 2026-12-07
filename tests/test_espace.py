@@ -70,6 +70,16 @@ def test_finaliser_diff_depuis_le_point_de_depart(depot, cfg_labo):
     assert main_intact(espace)
 
 
+def test_finaliser_utilise_le_message_de_l_agent(depot, cfg_labo):
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    (espace.dossier / "nouveau.py").write_text("x = 1\n", encoding="utf-8")
+    (espace.dossier / ".equipe").mkdir()
+    (espace.dossier / ".equipe" / "message-commit.txt").write_text("\nAvancées : commits\n\ndétail\n", encoding="utf-8")
+    (espace.dossier / ".git" / "info" / "exclude").write_text(".equipe/\n", encoding="utf-8")
+    finaliser(espace)
+    assert git(depot, "log", "-1", "--format=%s", "ia/codex/x") == "Avancées : commits"
+
+
 def test_finaliser_garde_les_commits_de_l_agent(depot, cfg_labo):
     espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
     (espace.dossier / "a.py").write_text("a = 1\n", encoding="utf-8")

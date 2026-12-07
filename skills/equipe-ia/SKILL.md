@@ -61,7 +61,8 @@ contient ces sections, dans cet ordre :
 5. **Tests** : noms des tests et assertions attendues, cas limites inclus.
 6. **Commande de test** : la commande exacte, utilisable sans réseau (voir Contraintes).
 7. **Fini quand** : critères vérifiables (tests verts, commande, sortie attendue).
-8. **Commit** : message exact.
+8. **Commit** : message exact. Le bac à sable de Codex interdit d'écrire dans `.git` : il dépose ce message dans
+   `.equipe/message-commit.txt` (le préambule le lui dit) et `ia-delegue` commite pour lui.
 9. **Compte rendu** : ce qu'on attend en retour (fichiers, résultat des tests, questions ouvertes).
 
 Pour une relecture, remplacer 3 à 8 par : **Points à vérifier** (liste) et **Format de l'avis** (bloquant /
@@ -104,4 +105,5 @@ Quotas : `~/.gemini/bin/agy usage` pour Antigravity ; les jetons de chaque dél�
 | Demander à Antigravity de vérifier une URL avec `curl` | refusé par la liste de refus | demander une vérification par recherche web et des sources |
 | Lancer `agy --mode plan` à la main | il n'exécute rien, il rend un plan | passer par `ia-delegue` |
 | Fusionner sans relancer toute la suite | régressions invisibles | suite complète après chaque fusion |
+| S'étonner du commit « ia-delegue : modifications non commitées » | l'agent n'a pas laissé de message | normal si `.equipe/message-commit.txt` manque ; renommer à la fusion si besoin |
 | Répéter les interdits dans la consigne | consigne plus longue, rien de plus | ils sont dans le préambule |

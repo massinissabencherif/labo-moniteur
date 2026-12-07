@@ -90,13 +90,24 @@ def lire_a_transmettre(espace: Espace) -> str | None:
     return fichier.read_text(encoding="utf-8") if fichier.is_file() else None
 
 
+def _message_de_l_agent(espace: Espace) -> str | None:
+    """Première ligne non vide de .equipe/message-commit.txt (l'agent n'a pas pu commiter lui-même)."""
+    fichier = espace.dossier / ".equipe" / "message-commit.txt"
+    if not fichier.is_file():
+        return None
+    for ligne in fichier.read_text(encoding="utf-8").splitlines():
+        if ligne.strip():
+            return ligne.strip()
+    return None
+
+
 def finaliser(espace: Espace) -> str:
     """Développement : commite le reste, rapatrie la branche dans le vrai dépôt, renvoie le diff --stat."""
     if espace.mode != "developpement":
         return ""
     _git(espace.dossier, "add", "-A")
     if _git(espace.dossier, "diff", "--cached", "--quiet", verifier=False).returncode != 0:
-        _git(espace.dossier, "commit", "--quiet", "-m", MESSAGE_RESTE)
+        _git(espace.dossier, "commit", "--quiet", "-m", _message_de_l_agent(espace) or MESSAGE_RESTE)
     _git(espace.depot, "fetch", "--quiet", str(espace.dossier), f"{espace.branche}:{espace.branche}")
     return _git(espace.depot, "diff", "--stat", f"{espace.base_depart or espace.base_main}...{espace.branche}").stdout.strip()
 

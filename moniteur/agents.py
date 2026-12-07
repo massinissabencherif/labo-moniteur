@@ -65,7 +65,9 @@ def preambule(agent: str, mode: str) -> str:
     nom = {"codex": "Codex", "antigravity": "Antigravity"}.get(agent, agent)
     roles = {
         "developpement": "Tu travailles en mode développement sur une branche dédiée d'un clone isolé du dépôt. "
-                         "Commite ton travail sur cette branche.",
+                         "Commite ton travail sur cette branche ; si ton bac à sable t'en empêche, écris le "
+                         "message de commit voulu (une ligne) dans .equipe/message-commit.txt et laisse les "
+                         "fichiers en place : ils seront commités pour toi.",
         "relecture": "Tu travailles en mode relecture, en lecture seule : ne modifie aucun fichier du dépôt.",
         "recherche": "Tu travailles en mode recherche : aucun dépôt, donne des sources vérifiables.",
     }

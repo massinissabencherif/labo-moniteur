@@ -130,6 +130,6 @@ def test_settings_agy_ecriture_seulement_en_developpement(tmp_path):
 
 def test_preambule():
     texte = preambule("codex", "developpement")
-    for consigne in (".equipe/", "a-transmettre.md", "push", "main", "VPS", ".env", "compte rendu"):
+    for consigne in (".equipe/", "a-transmettre.md", "message-commit.txt", "push", "main", "VPS", ".env", "compte rendu"):
         assert consigne in texte
     assert "lecture seule" in preambule("antigravity", "relecture")
