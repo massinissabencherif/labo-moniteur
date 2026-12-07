@@ -1,12 +1,14 @@
 import json
 import threading
 from contextlib import contextmanager
+from http.client import HTTPConnection
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 import pytest
 
+import moniteur.serveur as module_serveur
 from moniteur.config import Config
 from moniteur.journal import ecrire, nouvel_evenement
 from moniteur.serveur import creer_serveur
@@ -26,7 +28,7 @@ def cfg(tmp_path):
 @pytest.fixture
 def serveur(cfg):
     instance = creer_serveur(cfg, port=0)
-    fil = threading.Thread(target=instance.serve_forever)
+    fil = threading.Thread(target=instance.serve_forever, daemon=True)
     fil.start()
     try:
         yield instance
@@ -55,6 +57,17 @@ def _json(serveur, chemin: str, *, methode: str = "GET") -> tuple[int, dict, obj
     with _reponse(serveur, chemin, methode=methode) as reponse:
         corps = json.loads(reponse.read().decode("utf-8"))
         return reponse.status, corps, reponse.headers
+
+
+def _requete_brute(serveur, methode: str, chemin: str):
+    connexion = HTTPConnection("127.0.0.1", serveur.server_address[1], timeout=5)
+    connexion.request(methode, chemin)
+    reponse = connexion.getresponse()
+    corps = reponse.read()
+    entetes = reponse.headers
+    statut = reponse.status
+    connexion.close()
+    return statut, corps, entetes
 
 
 def test_page(serveur):
@@ -102,6 +115,12 @@ def test_curseur_invalide(serveur):
     assert corps == {"erreur": "curseur invalide"}
 
 
+def test_apres_vide_400(serveur):
+    statut, corps, _ = _json(serveur, "/api/evenements?apres=")
+    assert statut == 400
+    assert corps == {"erreur": "curseur invalide"}
+
+
 def test_avancees(serveur):
     statut, corps, _ = _json(serveur, "/api/avancees")
     assert statut == 200
@@ -116,10 +135,85 @@ def test_chemin_inconnu(serveur, chemin):
     assert corps == {"erreur": "introuvable"}
 
 
+@pytest.mark.parametrize(
+    "chemin",
+    [
+        "///",
+        "//foo/",
+        "//foo/api/evenements",
+        "http://example.com/",
+        "/%2e%2e/etc/passwd",
+        "//[::1/",
+    ],
+)
+def test_chemins_malformes_404(serveur, chemin):
+    statut, corps_brut, _ = _requete_brute(serveur, "GET", chemin)
+    assert statut == 404
+    assert json.loads(corps_brut) == {"erreur": "introuvable"}
+
+    statut_page, _, _ = _requete_brute(serveur, "GET", "/")
+    assert statut_page == 200
+
+
 @pytest.mark.parametrize("chemin", ["/", "/api/evenements"])
 def test_post_refuse(serveur, chemin):
     statut, _, _ = _json(serveur, chemin, methode="POST")
     assert statut == 405
+
+
+@pytest.mark.parametrize(
+    ("methode", "chemin"),
+    [
+        ("PROPFIND", "/"),
+        ("FOO", "/api/evenements"),
+        ("DELETE", "/inconnu"),
+    ],
+)
+def test_methodes_inconnues_405(serveur, methode, chemin):
+    statut, corps_brut, entetes = _requete_brute(serveur, methode, chemin)
+    assert statut == 405
+    assert json.loads(corps_brut) == {"erreur": "méthode non autorisée"}
+    assert entetes["Allow"] == "GET"
+
+
+def test_head_sans_corps(serveur):
+    statut, corps, entetes = _requete_brute(serveur, "HEAD", "/api/evenements")
+    assert statut == 405
+    assert corps == b""
+    assert entetes["Allow"] == "GET"
+
+
+def test_erreur_interne_500(serveur, monkeypatch):
+    def lever(_cfg):
+        raise RuntimeError("erreur simulée")
+
+    monkeypatch.setattr(module_serveur, "avancees", lever)
+
+    statut, corps, entetes = _json(serveur, "/api/avancees")
+    assert statut == 500
+    assert corps == {"erreur": "erreur interne"}
+    assert entetes["Cache-Control"] == "no-store"
+
+
+def test_entetes_json(serveur, cfg):
+    ecrire(nouvel_evenement("codex", "action", "Écrit é"), cfg)
+
+    statut, corps, entetes = _requete_brute(serveur, "GET", "/api/evenements")
+    assert statut == 200
+    assert entetes["Content-Type"] == "application/json; charset=utf-8"
+    assert "Écrit é".encode("utf-8") in corps
+    assert b"\\u00e9" not in corps
+
+    _, _, entetes_avancees = _requete_brute(serveur, "GET", "/api/avancees")
+    assert entetes_avancees["Cache-Control"] == "no-store"
+
+    statut_erreur, _, entetes_erreur = _requete_brute(
+        serveur,
+        "GET",
+        "/api/evenements?apres=curseur-invalide",
+    )
+    assert statut_erreur == 400
+    assert entetes_erreur["Cache-Control"] == "no-store"
 
 
 def test_lie_a_localhost(serveur):

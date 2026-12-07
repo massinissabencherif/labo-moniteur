@@ -6,7 +6,7 @@ import argparse
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs
 
 from moniteur.avancees import avancees
 from moniteur.config import Config, charger_config
@@ -22,12 +22,30 @@ class _Gestionnaire(BaseHTTPRequestHandler):
     cfg: Config
 
     def do_GET(self) -> None:
-        cible = urlsplit(self.path)
-        if cible.path == "/":
+        try:
+            self._traiter_get()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            try:
+                self._envoyer_json(
+                    500,
+                    {"erreur": "erreur interne"},
+                    sans_cache=True,
+                )
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:
+                # La connexion peut déjà être inutilisable après l'erreur initiale.
+                pass
+
+    def _traiter_get(self) -> None:
+        chemin, _, requete = self.path.partition("?")
+        if chemin == "/":
             self._envoyer_page()
             return
-        if cible.path == "/api/evenements":
-            parametres = parse_qs(cible.query, keep_blank_values=True)
+        if chemin == "/api/evenements":
+            parametres = parse_qs(requete, keep_blank_values=True)
             apres = parametres.get("apres", [None])[0]
             try:
                 evenements, curseur = lire_depuis(apres, self.cfg)
@@ -44,37 +62,25 @@ class _Gestionnaire(BaseHTTPRequestHandler):
                 },
             )
             return
-        if cible.path == "/api/avancees":
+        if chemin == "/api/avancees":
             self._envoyer_json(200, avancees(self.cfg))
             return
         self._envoyer_json(404, {"erreur": "introuvable"})
 
-    def do_POST(self) -> None:
-        self._methode_refusee()
-
-    def do_PUT(self) -> None:
-        self._methode_refusee()
-
-    def do_DELETE(self) -> None:
-        self._methode_refusee()
-
-    def do_PATCH(self) -> None:
-        self._methode_refusee()
-
-    def do_HEAD(self) -> None:
-        self._methode_refusee()
-
-    def do_OPTIONS(self) -> None:
-        self._methode_refusee()
-
-    def do_TRACE(self) -> None:
-        self._methode_refusee()
-
-    def do_CONNECT(self) -> None:
-        self._methode_refusee()
+    def __getattr__(self, nom: str):
+        if nom.startswith("do_"):
+            return self._methode_refusee
+        raise AttributeError(nom)
 
     def _methode_refusee(self) -> None:
-        self._envoyer_json(405, {"erreur": "méthode non autorisée"})
+        try:
+            self._envoyer_json(
+                405,
+                {"erreur": "méthode non autorisée"},
+                autoriser_get=True,
+            )
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _envoyer_page(self) -> None:
         contenu = _PAGE.read_bytes()
@@ -84,15 +90,26 @@ class _Gestionnaire(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(contenu)
 
-    def _envoyer_json(self, statut: int, contenu: object) -> None:
+    def _envoyer_json(
+        self,
+        statut: int,
+        contenu: object,
+        *,
+        sans_cache: bool = False,
+        autoriser_get: bool = False,
+    ) -> None:
         corps = json.dumps(contenu, ensure_ascii=False).encode("utf-8")
         self.send_response(statut)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        if urlsplit(self.path).path.startswith("/api/"):
+        chemin = self.path.partition("?")[0]
+        if sans_cache or chemin.startswith("/api/"):
             self.send_header("Cache-Control", "no-store")
+        if autoriser_get:
+            self.send_header("Allow", "GET")
         self.send_header("Content-Length", str(len(corps)))
         self.end_headers()
-        self.wfile.write(corps)
+        if self.command != "HEAD":
+            self.wfile.write(corps)
 
     def log_message(self, format: str, *args: object) -> None:
         """Désactive la journalisation standard des requêtes sur stderr."""
