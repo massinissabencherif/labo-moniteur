@@ -21,6 +21,7 @@ class Espace:
     depot: Path | None
     branche: str | None
     base_main: str | None
+    base_depart: str | None = None  # commit de départ de la branche (main ou --depuis)
 
 
 def _git(dossier: Path, *args: str, verifier: bool = True) -> subprocess.CompletedProcess:
@@ -64,10 +65,11 @@ def preparer_espace(
     _git(clones, "clone", "--quiet", "--no-local", str(depot), str(dossier))
     depart = f"origin/{depuis}" if depuis else "origin/main"
     _git(dossier, "checkout", "--quiet", "-b", branche, depart)
+    base_depart = _git(dossier, "rev-parse", "HEAD").stdout.strip()
     _git(dossier, "remote", "remove", "origin")
     _git(dossier, "config", "commit.gpgsign", "false")
     _git(dossier, "config", "tag.gpgsign", "false")
-    return Espace(dossier, mode, depot, branche, base_main)
+    return Espace(dossier, mode, depot, branche, base_main, base_depart)
 
 
 def copier_equipe(espace: Espace, dossier_chantier: Path) -> None:
@@ -96,7 +98,7 @@ def finaliser(espace: Espace) -> str:
     if _git(espace.dossier, "diff", "--cached", "--quiet", verifier=False).returncode != 0:
         _git(espace.dossier, "commit", "--quiet", "-m", MESSAGE_RESTE)
     _git(espace.depot, "fetch", "--quiet", str(espace.dossier), f"{espace.branche}:{espace.branche}")
-    return _git(espace.depot, "diff", "--stat", f"{espace.base_main}...{espace.branche}").stdout.strip()
+    return _git(espace.depot, "diff", "--stat", f"{espace.base_depart or espace.base_main}...{espace.branche}").stdout.strip()
 
 
 def main_intact(espace: Espace) -> bool:

@@ -56,6 +56,20 @@ def test_finaliser_rapatrie(depot, cfg_labo):
     assert main_intact(espace)
 
 
+def test_finaliser_diff_depuis_le_point_de_depart(depot, cfg_labo):
+    git(depot, "switch", "-q", "-c", "construction")
+    (depot / "deja_fait.py").write_text("x = 0\n", encoding="utf-8")
+    git(depot, "add", "deja_fait.py")
+    git(depot, "commit", "-q", "-m", "travail existant sur construction")
+    git(depot, "switch", "-q", "main")
+    espace = preparer_espace("developpement", "codex", "y", cfg_labo, depot, depuis="construction")
+    (espace.dossier / "nouveau.py").write_text("y = 1\n", encoding="utf-8")
+    stat = finaliser(espace)
+    assert "nouveau.py" in stat
+    assert "deja_fait.py" not in stat
+    assert main_intact(espace)
+
+
 def test_finaliser_garde_les_commits_de_l_agent(depot, cfg_labo):
     espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
     (espace.dossier / "a.py").write_text("a = 1\n", encoding="utf-8")
