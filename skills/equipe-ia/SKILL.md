@@ -76,9 +76,12 @@ important / mineur, avec fichier et ligne).
 | Écriture | uniquement dans son clone | son clone (développement) ou `.equipe/` (relecture, recherche) |
 | Commandes | toutes, dans le bac à sable | liste blanche : `git` (sans push/remote), `python`, `pytest`, `uv run`, `ls`, `cat`, `rg`… |
 | Installer un paquet | impossible | refusé |
+| Ouvrir un port (même `127.0.0.1`) | impossible : tests HTTP/serveur en échec `PermissionError` | à vérifier |
 
 Commande de test à donner : `<dépôt>/.venv/bin/python -m pytest -q` (chemin absolu ; le `.venv` du dépôt d'origine
 contient les dépendances de dev). Ne jamais donner `uv run --with …` ni `pip install` : sans réseau, ça échoue.
+Tests qui ouvrent un port (serveur, client HTTP) : Codex les écrit mais ne peut pas les lancer ; Claude les lance
+sur la branche avant la relecture et indique le résultat dans la consigne de relecture.
 
 ## Après une délégation
 
