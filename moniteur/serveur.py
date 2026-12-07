@@ -1,0 +1,151 @@
+"""Serveur HTTP local et API en lecture seule du moniteur."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs
+
+from moniteur.avancees import avancees
+from moniteur.config import Config, charger_config
+from moniteur.journal import actions_du_jour, etat_agents, lire_depuis
+
+
+_PAGE = Path(__file__).resolve().parent.parent / "web" / "index.html"
+
+
+class _Gestionnaire(BaseHTTPRequestHandler):
+    """Gestionnaire dont la configuration est fixée par `creer_serveur`."""
+
+    cfg: Config
+
+    def do_GET(self) -> None:
+        try:
+            self._traiter_get()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            try:
+                self._envoyer_json(
+                    500,
+                    {"erreur": "erreur interne"},
+                    sans_cache=True,
+                )
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:
+                # La connexion peut déjà être inutilisable après l'erreur initiale.
+                pass
+
+    def _traiter_get(self) -> None:
+        chemin, _, requete = self.path.partition("?")
+        if chemin == "/":
+            self._envoyer_page()
+            return
+        if chemin == "/api/evenements":
+            parametres = parse_qs(requete, keep_blank_values=True)
+            apres = parametres.get("apres", [None])[0]
+            try:
+                evenements, curseur = lire_depuis(apres, self.cfg)
+            except ValueError:
+                self._envoyer_json(400, {"erreur": "curseur invalide"})
+                return
+            self._envoyer_json(
+                200,
+                {
+                    "evenements": evenements,
+                    "curseur": curseur,
+                    "agents": etat_agents(self.cfg),
+                    "actions_du_jour": actions_du_jour(self.cfg),
+                },
+            )
+            return
+        if chemin == "/api/avancees":
+            self._envoyer_json(200, avancees(self.cfg))
+            return
+        self._envoyer_json(404, {"erreur": "introuvable"})
+
+    def __getattr__(self, nom: str):
+        if nom.startswith("do_"):
+            return self._methode_refusee
+        raise AttributeError(nom)
+
+    def _methode_refusee(self) -> None:
+        try:
+            self._envoyer_json(
+                405,
+                {"erreur": "méthode non autorisée"},
+                autoriser_get=True,
+            )
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _envoyer_page(self) -> None:
+        contenu = _PAGE.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(contenu)))
+        self.end_headers()
+        self.wfile.write(contenu)
+
+    def _envoyer_json(
+        self,
+        statut: int,
+        contenu: object,
+        *,
+        sans_cache: bool = False,
+        autoriser_get: bool = False,
+    ) -> None:
+        corps = json.dumps(contenu, ensure_ascii=False).encode("utf-8")
+        self.send_response(statut)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        chemin = self.path.partition("?")[0]
+        if sans_cache or chemin.startswith("/api/"):
+            self.send_header("Cache-Control", "no-store")
+        if autoriser_get:
+            self.send_header("Allow", "GET")
+        self.send_header("Content-Length", str(len(corps)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(corps)
+
+    def log_message(self, format: str, *args: object) -> None:
+        """Désactive la journalisation standard des requêtes sur stderr."""
+
+
+def creer_serveur(cfg: Config, port: int | None = None) -> ThreadingHTTPServer:
+    """Crée le serveur local sur le port demandé, sans le démarrer."""
+
+    class Gestionnaire(_Gestionnaire):
+        pass
+
+    Gestionnaire.cfg = cfg
+    port_effectif = cfg.port if port is None else port
+    return ThreadingHTTPServer(("127.0.0.1", port_effectif), Gestionnaire)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Démarre le serveur jusqu'à son interruption par Ctrl+C."""
+    analyseur = argparse.ArgumentParser(description="Serveur local du moniteur")
+    sous_commandes = analyseur.add_subparsers(dest="commande", required=True)
+    servir = sous_commandes.add_parser("serve", help="démarrer le moniteur")
+    servir.add_argument("--port", type=int, default=None)
+    arguments = analyseur.parse_args(argv)
+
+    cfg = charger_config()
+    serveur = creer_serveur(cfg, port=arguments.port)
+    port_effectif = serveur.server_address[1]
+    print(f"Moniteur : http://127.0.0.1:{port_effectif}", flush=True)
+    try:
+        serveur.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        serveur.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
