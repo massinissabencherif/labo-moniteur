@@ -138,7 +138,6 @@ def test_chemin_inconnu(serveur, chemin):
 @pytest.mark.parametrize(
     "chemin",
     [
-        "///",
         "//foo/",
         "//foo/api/evenements",
         "http://example.com/",
@@ -153,6 +152,13 @@ def test_chemins_malformes_404(serveur, chemin):
 
     statut_page, _, _ = _requete_brute(serveur, "GET", "/")
     assert statut_page == 200
+
+
+def test_triple_slash_ramene_a_la_page(serveur):
+    # http.server (Python >= 3.12) réécrit tout chemin commençant par « // » en « / » avant notre code :
+    # « /// » sert donc la page d'accueil, ce qui est inoffensif.
+    statut, _, _ = _requete_brute(serveur, "GET", "///")
+    assert statut == 200
 
 
 @pytest.mark.parametrize("chemin", ["/", "/api/evenements"])
