@@ -175,7 +175,13 @@ def finaliser(espace: Espace) -> str:
         _recopier_travail(espace.dossier, copie)
         _git_confiance(copie, "add", "-A")
         if _git_confiance(copie, "diff", "--cached", "--quiet", verifier=False).returncode != 0:
-            _git_confiance(copie, "commit", "--quiet", "-m", _message_de_l_agent(espace) or MESSAGE_RESTE)
+            # Reprendre l'identité du dépôt d'origine (ex. adresse noreply d'un dépôt public), pas la config globale.
+            identite = []
+            for cle in ("user.name", "user.email"):
+                valeur = _git_confiance(espace.depot, "config", cle, verifier=False).stdout.strip()
+                if valeur:
+                    identite += ["-c", f"{cle}={valeur}"]
+            _git_confiance(copie, *identite, "commit", "--quiet", "-m", _message_de_l_agent(espace) or MESSAGE_RESTE)
         _git_confiance(espace.depot, "fetch", "--quiet", str(copie), f"{espace.branche}:{espace.branche}")
     finally:
         shutil.rmtree(confiance, ignore_errors=True)

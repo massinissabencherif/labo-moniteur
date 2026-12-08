@@ -119,4 +119,5 @@ Quotas : `~/.gemini/bin/agy usage` pour Antigravity ; les jetons de chaque dél�
 | Lancer `agy --mode plan` à la main | il n'exécute rien, il rend un plan | passer par `ia-delegue` |
 | Fusionner sans relancer toute la suite | régressions invisibles | suite complète après chaque fusion |
 | S'étonner du commit « ia-delegue : modifications non commitées » | l'agent n'a pas laissé de message | normal si `.equipe/message-commit.txt` manque ; renommer à la fusion si besoin |
+| Commiter soi-même sur `main` du dépôt pendant une délégation de développement | faux « échec : main a été modifié » (le travail est quand même rapatrié) | commiter sur `main` après la délégation, ou l'ignorer en connaissance de cause |
 | Répéter les interdits dans la consigne | consigne plus longue, rien de plus | ils sont dans le préambule |

@@ -219,3 +219,13 @@ def test_equipe_ne_suit_pas_les_liens(depot, cfg_labo, tmp_path):
     assert (equipe / "notes-equipe.md").is_file()
     assert not (equipe / "lien.txt").exists() and not (equipe / "lien.txt").is_symlink()
     assert not (equipe / "sous" / "lien-dossier").exists()
+
+
+def test_finaliser_reprend_l_identite_du_depot(depot, cfg_labo):
+    git(depot, "config", "user.email", "anonyme@users.noreply.github.com")
+    git(depot, "config", "user.name", "Identite Depot")
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    (espace.dossier / "nouveau.py").write_text("x = 1\n", encoding="utf-8")
+    finaliser(espace)
+    assert git(depot, "log", "-1", "--format=%ae|%an|%ce", "ia/codex/x") == (
+        "anonyme@users.noreply.github.com|Identite Depot|anonyme@users.noreply.github.com")
