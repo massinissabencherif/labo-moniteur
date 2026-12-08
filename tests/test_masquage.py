@@ -58,3 +58,18 @@ def test_detail_masque_puis_tronque():
 
 def test_detail_none():
     assert masquer_detail(None) is None
+
+
+@pytest.mark.parametrize(
+    "texte,secret",
+    [
+        ('token="abc123def"', "abc123def"),
+        ("password = 'hunter22'", "hunter22"),
+        ("api_key=`zzz999`", "zzz999"),
+        ('export SECRET="un secret avec espaces"', "un secret avec espaces"),
+    ],
+)
+def test_secret_entre_guillemets(texte, secret):
+    resultat = masquer(texte)
+    assert secret not in resultat
+    assert MASQUE in resultat

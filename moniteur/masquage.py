@@ -18,7 +18,11 @@ _MOTIFS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\bBearer\s+(?P<secret>[A-Za-z0-9._~+/=-]+)"),
     re.compile(
         r"(?i)\b(?:password|passwd|mot_de_passe|secret|token|api[_-]?key|access[_-]?key)"
-        r"\s*[:=]\s*(?P<secret>[^\s'\"]+)"
+        r"\s*[:=]\s*(?P<guillemet>[\"'`])(?P<secret>.*?)(?P=guillemet)"
+    ),
+    re.compile(
+        r"(?i)\b(?:password|passwd|mot_de_passe|secret|token|api[_-]?key|access[_-]?key)"
+        r"\s*[:=]\s*(?P<secret>[^\s'\"`]+)"
     ),
 )
 

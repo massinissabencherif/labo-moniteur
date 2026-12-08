@@ -147,3 +147,19 @@ def test_mode_inconnu(cfg_labo, depot):
         preparer_espace("sieste", "codex", "x", cfg_labo, depot)
     with pytest.raises(ValueError):
         preparer_espace("developpement", "codex", "x", cfg_labo, None)
+
+
+def test_equipe_ne_suit_pas_les_liens(depot, cfg_labo, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("cle privee\n", encoding="utf-8")
+    chantier = tmp_path / "hub" / "delegations" / "c"
+    (chantier / "sous").mkdir(parents=True)
+    (chantier / "notes-equipe.md").write_text("notes\n", encoding="utf-8")
+    (chantier / "lien.txt").symlink_to(secret)
+    (chantier / "sous" / "lien-dossier").symlink_to(tmp_path)
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    copier_equipe(espace, chantier)
+    equipe = espace.dossier / ".equipe"
+    assert (equipe / "notes-equipe.md").is_file()
+    assert not (equipe / "lien.txt").exists() and not (equipe / "lien.txt").is_symlink()
+    assert not (equipe / "sous" / "lien-dossier").exists()

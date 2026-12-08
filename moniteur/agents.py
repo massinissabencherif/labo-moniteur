@@ -52,9 +52,16 @@ def trouver_agy() -> Path:
     return binaire
 
 
+# Seules ces variables sont transmises aux agents : leur bac à sable ne protège pas l'environnement
+# (vérifié le 2026-12-08 : une variable du parent était lisible par Antigravity via python3).
+ENV_TRANSMIS = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES",
+                "TERM", "TMPDIR", "TZ", "__CF_USER_TEXT_ENCODING")
+PREFIXE_TRANSMIS = "LABO_IA_AGENT_"
+
+
 def env_agent() -> dict[str, str]:
-    """Environnement de l'agent : sans agent SSH, et git incapable d'utiliser SSH ou de demander un mot de passe."""
-    env = {k: v for k, v in os.environ.items() if k != "SSH_AUTH_SOCK"}
+    """Environnement minimal de l'agent : liste blanche, sans agent SSH, git incapable d'utiliser SSH."""
+    env = {k: v for k, v in os.environ.items() if k in ENV_TRANSMIS or k.startswith(PREFIXE_TRANSMIS)}
     env["GIT_SSH_COMMAND"] = "false"
     env["GIT_TERMINAL_PROMPT"] = "0"
     return env

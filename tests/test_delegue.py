@@ -17,8 +17,8 @@ def faux_agents(monkeypatch):
     FAUX.chmod(0o755)
     monkeypatch.setenv("LABO_IA_CODEX", str(FAUX))
     monkeypatch.setenv("LABO_IA_AGY", str(FAUX))
-    monkeypatch.setenv("FAUX_AGENT_MODE", "ok")
-    monkeypatch.setenv("FAUX_AGENT_FORMAT", "codex")
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_MODE", "ok")
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_FORMAT", "codex")
 
 
 @pytest.fixture
@@ -63,7 +63,7 @@ def test_developpement_bout_en_bout(depot, cfg_labo, consigne):
 
 def test_relais_depuis_autre_agent(depot, cfg_labo, consigne, monkeypatch):
     assert _deleguer(cfg_labo, consigne, depot).ok
-    monkeypatch.setenv("FAUX_AGENT_FORMAT", "agy")
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_FORMAT", "agy")
     resultat = _deleguer(cfg_labo, consigne, depot, agent="antigravity", titre="relecture-essai",
                          lecture=True, depuis="ia/codex/essai")
     assert resultat.ok and resultat.branche is None
@@ -74,14 +74,14 @@ def test_relais_depuis_autre_agent(depot, cfg_labo, consigne, monkeypatch):
 
 
 def test_recherche(cfg_labo, consigne, monkeypatch):
-    monkeypatch.setenv("FAUX_AGENT_FORMAT", "agy")
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_FORMAT", "agy")
     resultat = _deleguer(cfg_labo, consigne, agent="antigravity", titre="flux rss", recherche=True)
     assert resultat.ok and resultat.branche is None
     assert resultat.rapport.parent.name.endswith("-antigravity-flux-rss")
 
 
 def test_echec_agent(depot, cfg_labo, consigne, monkeypatch):
-    monkeypatch.setenv("FAUX_AGENT_MODE", "echec")
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_MODE", "echec")
     resultat = _deleguer(cfg_labo, consigne, depot)
     assert not resultat.ok and resultat.branche is None
     rapport = resultat.rapport.read_text(encoding="utf-8")
@@ -93,7 +93,7 @@ def test_echec_agent(depot, cfg_labo, consigne, monkeypatch):
 
 
 def test_delai_depasse(depot, cfg_labo, consigne, monkeypatch):
-    monkeypatch.setenv("FAUX_AGENT_MODE", "dort")
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_MODE", "dort")
     debut = time.monotonic()
     resultat = _deleguer(cfg_labo, consigne, depot, delai_s=2)
     assert time.monotonic() - debut < 10
@@ -131,6 +131,25 @@ def test_deux_delegations_meme_minute(depot, cfg_labo, consigne):
     seconde = _deleguer(cfg_labo, consigne, depot)
     assert premiere.rapport.parent != seconde.rapport.parent
     assert seconde.branche == "ia/codex/essai-2"
+
+
+@pytest.mark.parametrize("chantier", ["../../../.ssh", "a/b", "", ".cache", "Moniteur!"])
+def test_chantier_invalide_refuse(depot, cfg_labo, consigne, chantier):
+    with pytest.raises(SystemExit) as erreur:
+        deleguer("codex", chantier, "t", consigne, depot=depot, lecture=False, recherche=False, depuis=None,
+                 effort="low", delai_s=60, cfg=cfg_labo)
+    assert erreur.value.code == 2
+    assert not (cfg_labo.hub / "delegations").exists()
+
+
+def test_consigne_masquee_pour_l_agent(depot, cfg_labo, tmp_path, monkeypatch):
+    trace = tmp_path / "prompt-recu.txt"
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_TRACE", str(trace))
+    consigne = tmp_path / "secrete.md"
+    consigne.write_text("Utilise token=abc123secret pour le test\n", encoding="utf-8")
+    _deleguer(cfg_labo, consigne, depot)
+    recu = trace.read_text(encoding="utf-8")
+    assert "abc123secret" not in recu and "‹masqué›" in recu
 
 
 @pytest.mark.parametrize(

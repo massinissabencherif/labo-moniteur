@@ -71,7 +71,13 @@ def _refuser(message: str) -> None:
     raise SystemExit(2)
 
 
-def _valider(agent: str, depot: Path | None, lecture: bool, recherche: bool, depuis: str | None) -> str:
+_CHANTIER = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+
+
+def _valider(agent: str, depot: Path | None, lecture: bool, recherche: bool, depuis: str | None,
+             chantier: str = "valide") -> str:
+    if not _CHANTIER.match(chantier):
+        _refuser(f"nom de chantier invalide {chantier!r} (minuscules, chiffres et tirets)")
     if agent not in AGENTS_DELEGUES:
         _refuser(f"agent inconnu {agent!r} (codex ou antigravity)")
     if (depot is None) == (not recherche):
@@ -157,7 +163,7 @@ def deleguer(
     delai_s: int = 1800,
     cfg: Config,
 ) -> Resultat:
-    mode = _valider(agent, depot, lecture, recherche, depuis)
+    mode = _valider(agent, depot, lecture, recherche, depuis, chantier)
     texte_consigne = Path(consigne).read_text(encoding="utf-8")
     slug = _slug(titre)
     dossier = _dossier_delegation(cfg, chantier, agent, slug)
@@ -184,7 +190,7 @@ def deleguer(
     with tempfile.NamedTemporaryFile("w+", dir=temporaire, suffix=".stderr", delete=False) as err, \
             tempfile.NamedTemporaryFile("w+", dir=temporaire, suffix=".reponse", delete=False) as rep:
         chemin_err, chemin_rep = Path(err.name), Path(rep.name)
-        prompt = preambule(agent, mode) + texte_consigne
+        prompt = preambule(agent, mode) + masquer(texte_consigne)
         if agent == "codex":
             commande = [*commande_codex(espace, effort, chemin_rep), prompt]
         else:
@@ -268,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     parseur.add_argument("--delai", default="30m")
     args = parseur.parse_args(argv)
 
-    _valider(args.agent, args.repo, args.lecture, args.recherche, args.depuis)
+    _valider(args.agent, args.repo, args.lecture, args.recherche, args.depuis, args.chantier)
     try:
         delai_s = analyser_delai(args.delai)
     except ValueError as exc:

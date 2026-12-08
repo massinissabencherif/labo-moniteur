@@ -60,14 +60,19 @@ def test_agy(maison):
     assert trouver_agy() == binaire
 
 
-def test_env_agent(monkeypatch):
+def test_env_agent_minimal(monkeypatch):
     monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/agent.sock")
-    monkeypatch.setenv("CHEMIN_TEST", "gardé")
+    monkeypatch.setenv("GH_TOKEN", "ghp_secret")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret")
+    monkeypatch.setenv("VARIABLE_QUELCONQUE", "x")
+    monkeypatch.setenv("LANG", "fr_FR.UTF-8")
     env = env_agent()
-    assert "SSH_AUTH_SOCK" not in env
+    for absente in ("SSH_AUTH_SOCK", "GH_TOKEN", "AWS_SECRET_ACCESS_KEY", "VARIABLE_QUELCONQUE"):
+        assert absente not in env
+    assert env["PATH"] == os.environ["PATH"] and env["HOME"] == os.environ["HOME"]
+    assert env["LANG"] == "fr_FR.UTF-8"
     assert env["GIT_SSH_COMMAND"] == "false"
     assert env["GIT_TERMINAL_PROMPT"] == "0"
-    assert env["CHEMIN_TEST"] == "gardé"
     assert "SSH_AUTH_SOCK" in os.environ  # l'environnement du parent n'est pas modifié
 
 

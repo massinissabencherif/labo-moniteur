@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -75,10 +76,19 @@ def preparer_espace(
 def copier_equipe(espace: Espace, dossier_chantier: Path) -> None:
     """Copie le dossier du chantier dans <espace>/.equipe/ (exclu de git)."""
     cible = espace.dossier / ".equipe"
-    if Path(dossier_chantier).is_dir():
-        shutil.copytree(dossier_chantier, cible, dirs_exist_ok=True)
-    else:
-        cible.mkdir(parents=True, exist_ok=True)
+    cible.mkdir(parents=True, exist_ok=True)
+    source = Path(dossier_chantier)
+    if source.is_dir() and not source.is_symlink():
+        # Copie sans jamais suivre un lien : un lien vers ~/.ssh ne doit pas ouvrir l'extérieur à l'agent.
+        for racine, dossiers, fichiers in os.walk(source, followlinks=False):
+            relatif = Path(racine).relative_to(source)
+            dossiers[:] = [d for d in dossiers if not (Path(racine) / d).is_symlink()]
+            (cible / relatif).mkdir(parents=True, exist_ok=True)
+            for nom in fichiers:
+                origine = Path(racine) / nom
+                if origine.is_symlink() or not origine.is_file():
+                    continue
+                shutil.copy2(origine, cible / relatif / nom)
     exclusion = espace.dossier / ".git" / "info" / "exclude"
     if exclusion.parent.is_dir():
         with exclusion.open("a", encoding="utf-8") as f:
