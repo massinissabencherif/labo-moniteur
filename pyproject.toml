@@ -1,0 +1,10 @@
+[project]
+name = "labo-moniteur"
+version = "0.1.0"
+description = "Moniteur des agents IA du labo (Claude, Codex, Antigravity) et délégation hiérarchique"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
