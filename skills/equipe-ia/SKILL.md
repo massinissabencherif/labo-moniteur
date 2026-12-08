@@ -55,7 +55,9 @@ Le préambule (interdits, `.equipe/`, compte rendu) est ajouté automatiquement 
 contient ces sections, dans cet ordre :
 
 1. **Objectif** : une phrase.
-2. **Contexte** : dépôt, branche de départ, fichiers existants à lire avant d'écrire.
+2. **Contexte** : dépôt, branche de départ, fichiers existants à lire avant d'écrire. Un fichier de référence hors
+   du dépôt (maquette, fiche du hub) n'est **pas lisible** par l'agent : le copier d'abord dans
+   `hub/delegations/<chantier>/`, il arrive dans `.equipe/` et la consigne le cite par ce chemin.
 3. **Livrables** : fichiers à créer ou modifier, et rien d'autre.
 4. **Interfaces** : signatures exactes (noms, paramètres, types de retour), formats de données, valeurs imposées.
 5. **Tests** : noms des tests et assertions attendues, cas limites inclus.
@@ -104,6 +106,7 @@ Quotas : `~/.gemini/bin/agy usage` pour Antigravity ; les jetons de chaque dél�
 | --- | --- | --- |
 | `--chantier` = nom du dépôt | les notes d'équipe se dispersent | nom du sujet (`moniteur`) |
 | Oublier `--depuis` alors que le travail est sur `construction` | l'agent part de `main`, sans le code récent | `--depuis construction` |
+| Citer une maquette ou une fiche par son chemin dans le hub | l'agent ne peut pas la lire et travaille à l'aveugle | la copier dans `hub/delegations/<chantier>/` |
 | Commande de test qui télécharge (`uv run --with`) | échec de Codex, sans réseau | `<dépôt>/.venv/bin/python -m pytest -q` |
 | Demander à Antigravity de vérifier une URL avec `curl` | refusé par la liste de refus | demander une vérification par recherche web et des sources |
 | Lancer `agy --mode plan` à la main | il n'exécute rien, il rend un plan | passer par `ia-delegue` |
