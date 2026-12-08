@@ -132,9 +132,23 @@ def main(argv: list[str] | None = None) -> int:
     sous_commandes = analyseur.add_subparsers(dest="commande", required=True)
     servir = sous_commandes.add_parser("serve", help="démarrer le moniteur")
     servir.add_argument("--port", type=int, default=None)
+    sous_commandes.add_parser("installer", help="démarrage automatique à l'ouverture de session (launchd)")
+    sous_commandes.add_parser("desinstaller", help="retirer le démarrage automatique")
     arguments = analyseur.parse_args(argv)
 
     cfg = charger_config()
+    if arguments.commande == "installer":
+        from moniteur.launchd import installer
+
+        print(f"Démarrage automatique installé : {installer(cfg.dossier)}")
+        print(f"Moniteur : http://127.0.0.1:{cfg.port}")
+        return 0
+    if arguments.commande == "desinstaller":
+        from moniteur.launchd import desinstaller
+
+        desinstaller()
+        print("Démarrage automatique retiré.")
+        return 0
     serveur = creer_serveur(cfg, port=arguments.port)
     port_effectif = serveur.server_address[1]
     print(f"Moniteur : http://127.0.0.1:{port_effectif}", flush=True)

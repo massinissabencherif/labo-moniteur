@@ -161,7 +161,8 @@ ia-delegue codex|antigravity --chantier <nom> --titre <slug> --consigne <fichier
   - Codex : `codex exec --json -C <clone>`, `-s workspace-write` (développement) ou `-s read-only` (relecture,
     recherche). Le réseau est coupé dans ces deux modes : ni push, ni SSH.
   - Antigravity : `agy -p --output-format stream-json --sandbox` lancé dans le clone, `--mode accept-edits`
-    (développement) ou `--mode plan` (relecture, recherche). **Constat du 2026-12-07** : en mode non interactif,
+    (développement) ; en relecture et recherche, mode par défaut borné par les permissions (*écart constaté à la
+    construction : `--mode plan` n'exécute aucune commande et rend seulement un plan*). **Constat du 2026-12-07** : en mode non interactif,
     tout outil non autorisé est refusé d'office (par exemple une commande shell). `ia-delegue` passe donc une
     **liste blanche** via `--settings '{"permissions":{"allow":[…]}}'` : lecture/écriture de fichiers dans le clone,
     et commandes `git` (sauf `push`/`remote`), `python`, `pytest`, `uv run`, `ls`, `cat`, `rg`. `ssh`, `scp`, `curl`
