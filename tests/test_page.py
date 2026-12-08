@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 
@@ -35,3 +36,35 @@ def test_api_et_intervalles():
     page = lire_page()
     for valeur in ("/api/evenements", "apres=", "/api/avancees", "2000", "60000", "500"):
         assert valeur in page
+
+
+def test_fond_bureau():
+    page = lire_page()
+    corps = re.search(r"body\s*\{(?P<css>[^}]*)\}", page, re.DOTALL)
+    assert corps is not None
+    assert "#3a6ea5" in corps.group("css")
+
+
+def test_numerotation_complete():
+    page = lire_page()
+    for numero in ("①", "②", "③", "④", "⑤"):
+        assert numero in page
+
+
+def test_types_en_liste_blanche():
+    page = lire_page()
+    liste = re.search(
+        r"const\s+typesEvenements\s*=\s*\[(?P<types>.*?)]\s*;",
+        page,
+        re.DOTALL,
+    )
+    assert liste is not None
+    for type_evenement in (
+        "statut",
+        "action",
+        "lecture",
+        "message",
+        "erreur",
+        "delegation",
+    ):
+        assert f'"{type_evenement}"' in liste.group("types")

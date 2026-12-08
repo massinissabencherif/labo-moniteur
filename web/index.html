@@ -17,8 +17,8 @@
       min-width: 320px;
       min-height: 100vh;
       margin: 0;
-      padding: 18px;
-      overflow: hidden;
+      padding: 12px;
+      overflow: auto;
       color: #000;
       background: #3a6ea5;
     }
@@ -29,7 +29,7 @@
       display: flex;
       flex-direction: column;
       width: 100%;
-      height: calc(100vh - 36px);
+      height: calc(100vh - 24px);
       min-height: 520px;
       background: #d4d0c8;
       border: 3px outset #fff;
@@ -135,7 +135,7 @@
     .agent-nom { font-weight: bold; }
     .statut-actif { color: #006400; }
     .statut-attente { color: #b05f00; }
-    .statut-inactif { color: #808080; }
+    .statut-inactif { color: #5a5a5a; }
 
     .progression-cadre {
       display: flex;
@@ -233,7 +233,7 @@
 
     .journal-ligne:nth-child(even) { background: #f5f5f5; }
     .journal-ligne:hover { background: #dce6f4; }
-    .journal-ligne.type-lecture { color: #808080; }
+    .journal-ligne.type-lecture { color: #5a5a5a; }
     .journal-ligne.type-erreur { color: #a00; }
     .journal-ligne.type-delegation { font-weight: bold; }
     .journal-ligne.type-statut { font-style: italic; }
@@ -243,6 +243,8 @@
       color: #fff;
       background: #0a246a;
     }
+
+    .journal-ligne.selection:focus-visible { outline-color: #fff; }
 
     .detail-journal {
       flex: 0 0 auto;
@@ -309,13 +311,13 @@
 
     @media (max-width: 799px) {
       body {
-        padding: 8px;
+        padding: 12px;
         overflow: auto;
       }
 
       .fenetre {
         height: auto;
-        min-height: calc(100vh - 16px);
+        min-height: calc(100vh - 24px);
       }
 
       .contenu {
@@ -395,7 +397,7 @@
     </div>
 
     <footer id="etat">
-      <div id="etat-activite" class="etat-gauche">0 agent actif | 0 actions aujourd’hui</div>
+      <div id="etat-activite" class="etat-gauche">⑤ 0 agent actif | 0 action aujourd’hui</div>
       <div id="etat-maj" class="etat-droite">Mis à jour : —</div>
     </footer>
   </main>
@@ -408,6 +410,7 @@
       {cle: "codex", nom: "Codex", icone: "⚙️"},
       {cle: "antigravity", nom: "Antigravity", icone: "🔭"}
     ];
+    const typesEvenements = ["statut", "action", "lecture", "message", "erreur", "delegation"];
     const nomsAgents = Object.fromEntries(agentsConnus.map((agent) => [agent.cle, agent.nom]));
     const etatPage = {
       curseur: null,
@@ -419,7 +422,8 @@
       erreursConsecutives: 0,
       derniereMiseAJour: null,
       prochaineAvancees: 0,
-      numeroEvenement: 0
+      numeroEvenement: 0,
+      curseursTraites: new Set()
     };
 
     const listeAgents = document.getElementById("liste-agents");
@@ -441,16 +445,21 @@
       }
     }
 
+    function estObjet(valeur) {
+      return valeur !== null && typeof valeur === "object" && !Array.isArray(valeur);
+    }
+
     function heureLocale(ts, avecSecondes = false) {
-      if (!ts) return "—";
+      if (!ts) return avecSecondes ? "--:--:--" : "—";
       const date = new Date(ts);
-      if (Number.isNaN(date.getTime())) return "—";
+      if (Number.isNaN(date.getTime())) return avecSecondes ? "--:--:--" : "—";
       const options = {hour: "2-digit", minute: "2-digit"};
       if (avecSecondes) options.second = "2-digit";
       return date.toLocaleTimeString("fr-FR", options);
     }
 
     function dateCourte(ts) {
+      if (!ts) return "--/--";
       const date = new Date(ts);
       if (Number.isNaN(date.getTime())) return "--/--";
       return date.toLocaleDateString("fr-FR", {day: "2-digit", month: "2-digit"});
@@ -509,9 +518,11 @@
       const total = Math.max(0, Number(projet?.total) || 0);
       nomProjet.textContent = projet?.nom || "—";
       resumeProjet.textContent = `${faites} / ${total} étapes`;
-      prochaineEtape.textContent = projet?.prochaine
-        ? `Prochaine : ${projet.prochaine}`
-        : "Toutes les étapes sont faites";
+      prochaineEtape.textContent = total === 0
+        ? "Aucune étape définie"
+        : projet?.prochaine
+          ? `Prochaine : ${projet.prochaine}`
+          : "Toutes les étapes sont faites";
       barreProgression.setAttribute("aria-label", `${faites} étapes faites sur ${total}`);
       vider(barreProgression);
       for (let index = 0; index < total; index += 1) {
@@ -523,7 +534,7 @@
 
     function afficherAvancees(commits) {
       vider(listeAvancees);
-      const derniers = Array.isArray(commits) ? commits.slice(0, 10) : [];
+      const derniers = Array.isArray(commits) ? commits.filter(estObjet).slice(0, 10) : [];
       if (derniers.length === 0) {
         const vide = document.createElement("div");
         vide.className = "vide";
@@ -542,14 +553,22 @@
     function afficherDetail(evenement) {
       etatPage.selection = evenement._cle;
       detailTexte.textContent = evenement.detail || "Aucun détail.";
-      const date = new Date(evenement.ts);
-      const dateComplete = Number.isNaN(date.getTime()) ? "Date inconnue" : date.toLocaleString("fr-FR");
+      const date = evenement.ts ? new Date(evenement.ts) : null;
+      const dateComplete = !date || Number.isNaN(date.getTime())
+        ? "Date inconnue"
+        : date.toLocaleString("fr-FR");
       detailMeta.textContent = `Projet : ${evenement.projet || "—"}\nSession : ${evenement.session || "—"}\nDate : ${dateComplete}`;
       detailJournal.hidden = false;
-      afficherJournal();
+      listeJournal.querySelectorAll(".journal-ligne").forEach((ligne) => {
+        ligne.classList.toggle("selection", ligne.dataset.cle === etatPage.selection);
+      });
     }
 
     function afficherJournal() {
+      const elementFocalise = document.activeElement;
+      const cleFocalisee = elementFocalise?.classList?.contains("journal-ligne")
+        ? elementFocalise.dataset.cle
+        : null;
       vider(listeJournal);
       const filtres = etatPage.evenements
         .filter((evenement) => etatPage.filtre === "tous" || evenement.agent === etatPage.filtre)
@@ -565,7 +584,9 @@
       filtres.forEach((evenement) => {
         const ligne = document.createElement("div");
         const agent = nomsAgents[evenement.agent] || evenement.agent || "Inconnu";
-        ligne.className = `journal-ligne type-${evenement.type || "message"}`;
+        const type = typesEvenements.includes(evenement.type) ? evenement.type : "message";
+        ligne.className = `journal-ligne type-${type}`;
+        ligne.dataset.cle = evenement._cle;
         if (evenement._cle === etatPage.selection) ligne.classList.add("selection");
         ligne.tabIndex = 0;
         ligne.setAttribute("role", "button");
@@ -573,19 +594,25 @@
         ligne.textContent = `${heureLocale(evenement.ts, true)} [${agent}] ${evenement.resume || ""}`;
         ligne.addEventListener("click", () => afficherDetail(evenement));
         ligne.addEventListener("keydown", (event) => {
-          if (event.key === "Enter") {
+          if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             afficherDetail(evenement);
           }
         });
         listeJournal.appendChild(ligne);
       });
+      if (cleFocalisee) {
+        const ligneFocalisee = Array.from(listeJournal.querySelectorAll(".journal-ligne"))
+          .find((ligne) => ligne.dataset.cle === cleFocalisee);
+        ligneFocalisee?.focus({preventScroll: true});
+      }
     }
 
     function afficherEtat() {
       const actifs = agentsConnus.filter((agent) => etatPage.agents[agent.cle]?.statut === "actif").length;
       const libelleAgents = `${actifs} agent${actifs > 1 ? "s" : ""} actif${actifs > 1 ? "s" : ""}`;
-      etatActivite.textContent = `${libelleAgents} | ${etatPage.actionsDuJour} actions aujourd’hui`;
+      const libelleActions = `action${etatPage.actionsDuJour > 1 ? "s" : ""}`;
+      etatActivite.textContent = `⑤ ${libelleAgents} | ${etatPage.actionsDuJour} ${libelleActions} aujourd’hui`;
       if (etatPage.erreursConsecutives >= 3) {
         etatMaj.classList.add("serveur-erreur");
         etatMaj.textContent = "Serveur injoignable";
@@ -611,34 +638,52 @@
       const reponse = await fetch(`/api/evenements${suffixe}`, {cache: "no-store"});
       if (!reponse.ok) throw new Error(`Réponse événements : ${reponse.status}`);
       const donnees = await reponse.json();
-      const nouveaux = Array.isArray(donnees.evenements) ? donnees.evenements : [];
-      nouveaux.forEach((evenement) => {
-        etatPage.numeroEvenement += 1;
-        evenement._cle = `${evenement.ts || "sans-date"}-${etatPage.numeroEvenement}`;
-        etatPage.evenements.push(evenement);
-      });
-      if (etatPage.evenements.length > 500) {
-        etatPage.evenements = etatPage.evenements.slice(-500);
+      if (!estObjet(donnees)) return false;
+
+      const curseurLot = typeof donnees.curseur === "string" ? donnees.curseur : null;
+      const candidats = Array.isArray(donnees.evenements)
+        ? donnees.evenements.filter(estObjet)
+        : [];
+      let nouveaux = [];
+
+      if (curseurLot !== null && !etatPage.curseursTraites.has(curseurLot)) {
+        let prochainNumero = etatPage.numeroEvenement;
+        nouveaux = candidats.map((evenement) => {
+          prochainNumero += 1;
+          return {
+            ...evenement,
+            _cle: `${evenement.ts || "sans-date"}-${prochainNumero}`
+          };
+        });
+
+        etatPage.numeroEvenement = prochainNumero;
+        etatPage.evenements = [...etatPage.evenements, ...nouveaux].slice(-500);
+        etatPage.curseursTraites.add(curseurLot);
+
+        if (!etatPage.evenements.some((evenement) => evenement._cle === etatPage.selection)) {
+          etatPage.selection = null;
+          detailJournal.hidden = true;
+        }
       }
-      if (!etatPage.evenements.some((evenement) => evenement._cle === etatPage.selection)) {
-        etatPage.selection = null;
-        detailJournal.hidden = true;
-      }
-      if (typeof donnees.curseur === "string") etatPage.curseur = donnees.curseur;
-      etatPage.agents = donnees.agents || {};
+
+      etatPage.agents = estObjet(donnees.agents) ? donnees.agents : {};
       etatPage.actionsDuJour = Number(donnees.actions_du_jour) || 0;
       afficherAgents();
-      afficherJournal();
+      if (nouveaux.length > 0) afficherJournal();
+      if (curseurLot !== null) etatPage.curseur = curseurLot;
       noterSucces();
+      return true;
     }
 
     async function chargerAvancees() {
       const reponse = await fetch("/api/avancees", {cache: "no-store"});
       if (!reponse.ok) throw new Error(`Réponse avancées : ${reponse.status}`);
       const donnees = await reponse.json();
-      afficherProjet(donnees.projet || {});
-      afficherAvancees(donnees.commits || []);
+      if (!estObjet(donnees)) return false;
+      afficherProjet(estObjet(donnees.projet) ? donnees.projet : {});
+      afficherAvancees(donnees.commits);
       noterSucces();
+      return true;
     }
 
     async function boucleRafraichissement() {
@@ -649,13 +694,13 @@
       }
 
       if (Date.now() >= etatPage.prochaineAvancees) {
+        let succesAvancees = false;
         try {
-          await chargerAvancees();
+          succesAvancees = await chargerAvancees();
         } catch (erreur) {
           noterEchec();
-        } finally {
-          etatPage.prochaineAvancees = Date.now() + 60000;
         }
+        etatPage.prochaineAvancees = Date.now() + (succesAvancees ? 60000 : 5000);
       }
 
       setTimeout(boucleRafraichissement, 2000);
@@ -663,6 +708,7 @@
 
     document.querySelectorAll(".filtre").forEach((bouton) => {
       bouton.addEventListener("click", () => {
+        if (etatPage.filtre === bouton.dataset.agent) return;
         etatPage.filtre = bouton.dataset.agent;
         document.querySelectorAll(".filtre").forEach((autre) => {
           const actif = autre === bouton;
@@ -675,6 +721,7 @@
 
     afficherAgents();
     afficherAvancees([]);
+    afficherJournal();
     afficherEtat();
     boucleRafraichissement();
   </script>
