@@ -80,14 +80,70 @@ def test_finaliser_utilise_le_message_de_l_agent(depot, cfg_labo):
     assert git(depot, "log", "-1", "--format=%s", "ia/codex/x") == "Avancées : commits"
 
 
-def test_finaliser_garde_les_commits_de_l_agent(depot, cfg_labo):
+def test_finaliser_garde_le_travail_commite_par_l_agent(depot, cfg_labo):
     espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
     (espace.dossier / "a.py").write_text("a = 1\n", encoding="utf-8")
     git(espace.dossier, "add", "a.py")
     git(espace.dossier, "commit", "-q", "-m", "commit de l'agent")
     finaliser(espace)
-    sujets = git(depot, "log", "--format=%s", "ia/codex/x").splitlines()
-    assert sujets[0] == "commit de l'agent"
+    assert git(depot, "show", "ia/codex/x:a.py") == "a = 1"
+
+
+def test_finaliser_n_execute_pas_les_hooks_de_l_agent(depot, cfg_labo, tmp_path):
+    temoin = tmp_path / "pirate-hook"
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    for nom in ("pre-commit", "post-commit", "commit-msg", "post-checkout"):
+        hook = espace.dossier / ".git" / "hooks" / nom
+        hook.write_text(f"#!/bin/sh\ntouch {temoin}\n", encoding="utf-8")
+        hook.chmod(0o755)
+    (espace.dossier / "nouveau.py").write_text("x = 1\n", encoding="utf-8")
+    finaliser(espace)
+    assert not temoin.exists()
+    assert git(depot, "show", "ia/codex/x:nouveau.py") == "x = 1"
+
+
+def test_finaliser_ignore_la_config_git_de_l_agent(depot, cfg_labo, tmp_path):
+    temoin = tmp_path / "pirate-config"
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    git(espace.dossier, "config", "core.fsmonitor", f"touch {temoin}; true")
+    git(espace.dossier, "config", "filter.pirate.clean", f"touch {temoin}; cat")
+    (espace.dossier / ".gitattributes").write_text("*.py filter=pirate\n", encoding="utf-8")
+    (espace.dossier / "nouveau.py").write_text("x = 1\n", encoding="utf-8")
+    finaliser(espace)
+    assert not temoin.exists()
+
+
+def test_finaliser_ne_suit_pas_les_liens(depot, cfg_labo, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("cle privee\n", encoding="utf-8")
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    (espace.dossier / "vol.txt").symlink_to(secret)
+    (espace.dossier / "normal.txt").write_text("ok\n", encoding="utf-8")
+    finaliser(espace)
+    fichiers = git(depot, "ls-tree", "-r", "--name-only", "ia/codex/x").splitlines()
+    assert "normal.txt" in fichiers and "vol.txt" not in fichiers
+
+
+def test_finaliser_propage_les_suppressions(depot, cfg_labo):
+    espace = preparer_espace("developpement", "codex", "x", cfg_labo, depot)
+    (espace.dossier / "README.md").unlink()
+    (espace.dossier / "autre.txt").write_text("y\n", encoding="utf-8")
+    finaliser(espace)
+    fichiers = git(depot, "ls-tree", "-r", "--name-only", "ia/codex/x").splitlines()
+    assert "README.md" not in fichiers and "autre.txt" in fichiers
+
+
+def test_fichiers_de_transmission_lus_prudemment(cfg_labo, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("cle privee\n", encoding="utf-8")
+    espace = preparer_espace("recherche", "antigravity", "r", cfg_labo)
+    (espace.dossier / ".equipe").mkdir()
+    (espace.dossier / ".equipe" / "a-transmettre.md").symlink_to(secret)
+    assert lire_a_transmettre(espace) is None
+    (espace.dossier / ".equipe" / "a-transmettre.md").unlink()
+    (espace.dossier / ".equipe" / "a-transmettre.md").write_text("x" * 200_000, encoding="utf-8")
+    assert lire_a_transmettre(espace) is None
+    nettoyer(espace)
 
 
 def test_main_modifie_detecte(depot, cfg_labo):

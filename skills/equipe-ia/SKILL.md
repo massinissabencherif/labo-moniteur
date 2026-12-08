@@ -80,6 +80,13 @@ important / mineur, avec fichier et ligne).
 | Installer un paquet | impossible | refusé |
 | Ouvrir un port (même `127.0.0.1`) | impossible : tests HTTP/serveur en échec `PermissionError` | à vérifier |
 
+Ce qui protège vraiment (mesuré) : le bac à sable de chaque agent bloque la lecture hors de son espace et le
+réseau ; la liste blanche d'Antigravity n'est qu'une couche en plus (`python3` passe quand même). Les agents ne
+reçoivent qu'un **environnement minimal** (PATH, HOME, langue…) : une variable à leur transmettre volontairement
+doit commencer par `LABO_IA_AGENT_`. Après leur passage, `ia-delegue` traite leur espace comme hostile : aucune
+commande git n'y est lancée, seuls les fichiers ordinaires sont recopiés dans une copie de confiance (pas les
+liens, ni `.git`). Les commits intermédiaires de l'agent sont donc regroupés en un seul.
+
 Commande de test à donner : `<dépôt>/.venv/bin/python -m pytest -q` (chemin absolu ; le `.venv` du dépôt d'origine
 contient les dépendances de dev). Ne jamais donner `uv run --with …` ni `pip install` : sans réseau, ça échoue.
 Tests qui ouvrent un port (serveur, client HTTP) : Codex les écrit mais ne peut pas les lancer ; Claude les lance

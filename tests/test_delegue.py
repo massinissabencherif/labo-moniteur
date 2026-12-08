@@ -94,11 +94,42 @@ def test_echec_agent(depot, cfg_labo, consigne, monkeypatch):
 
 def test_delai_depasse(depot, cfg_labo, consigne, monkeypatch):
     monkeypatch.setenv("LABO_IA_AGENT_FAUX_MODE", "dort")
+    base = git(depot, "rev-parse", "main")
     debut = time.monotonic()
     resultat = _deleguer(cfg_labo, consigne, depot, delai_s=2)
     assert time.monotonic() - debut < 10
     assert not resultat.ok
     assert "délai" in resultat.rapport.read_text(encoding="utf-8")
+    assert (_journal(cfg_labo)[-1]["type"], _journal(cfg_labo)[-1]["statut"]) == ("statut", "inactif")
+    assert (cfg_labo.dossier / "clones" / "mon-projet-essai").is_dir()
+    assert git(depot, "rev-parse", "main") == base
+
+
+def test_erreur_interne_pendant_la_delegation(depot, cfg_labo, consigne, monkeypatch):
+    import moniteur.delegue as delegue
+
+    def traduction_cassee(self, ligne):
+        raise RuntimeError("flux inattendu")
+
+    monkeypatch.setattr(delegue.TraducteurCodex, "traduire", traduction_cassee)
+    resultat = _deleguer(cfg_labo, consigne, depot)
+    assert not resultat.ok and resultat.branche is None
+    rapport = resultat.rapport.read_text(encoding="utf-8")
+    assert "erreur interne" in rapport and "flux inattendu" in rapport
+    journal = _journal(cfg_labo)
+    assert (journal[-1]["type"], journal[-1]["statut"]) == ("statut", "inactif")
+    assert not list((cfg_labo.dossier / "tmp").glob("*"))
+
+
+def test_journal_indisponible_ne_bloque_pas(depot, cfg_labo, consigne, monkeypatch):
+    import moniteur.delegue as delegue
+
+    def ecrire_impossible(evt, cfg):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(delegue, "ecrire", ecrire_impossible)
+    resultat = _deleguer(cfg_labo, consigne, depot)
+    assert resultat.rapport.is_file()
 
 
 def test_main_modifie_pendant_la_delegation(depot, cfg_labo, consigne, monkeypatch):

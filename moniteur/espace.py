@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -95,31 +96,92 @@ def copier_equipe(espace: Espace, dossier_chantier: Path) -> None:
             f.write("\n.equipe/\n")
 
 
+LIMITE_FICHIER_AGENT = 64 * 1024
+
+
+def _lire_fichier_agent(chemin: Path) -> str | None:
+    """Lit un fichier écrit par l'agent seulement s'il est un vrai fichier (pas un lien) de taille raisonnable."""
+    try:
+        info = os.lstat(chemin)
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_size > LIMITE_FICHIER_AGENT:
+        return None
+    try:
+        descripteur = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    with os.fdopen(descripteur, "r", encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
 def lire_a_transmettre(espace: Espace) -> str | None:
-    fichier = espace.dossier / ".equipe" / "a-transmettre.md"
-    return fichier.read_text(encoding="utf-8") if fichier.is_file() else None
+    return _lire_fichier_agent(espace.dossier / ".equipe" / "a-transmettre.md")
 
 
 def _message_de_l_agent(espace: Espace) -> str | None:
     """Première ligne non vide de .equipe/message-commit.txt (l'agent n'a pas pu commiter lui-même)."""
-    fichier = espace.dossier / ".equipe" / "message-commit.txt"
-    if not fichier.is_file():
-        return None
-    for ligne in fichier.read_text(encoding="utf-8").splitlines():
+    texte = _lire_fichier_agent(espace.dossier / ".equipe" / "message-commit.txt")
+    for ligne in (texte or "").splitlines():
         if ligne.strip():
-            return ligne.strip()
+            return ligne.strip()[:200]
     return None
 
 
+def _git_confiance(dossier: Path, *args: str, verifier: bool = True) -> subprocess.CompletedProcess:
+    """git dans une copie de confiance : sans hooks, sans fsmonitor, sans signature."""
+    return subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+         *args],
+        cwd=dossier, check=verifier, capture_output=True, text=True,
+    )
+
+
+def _recopier_travail(source: Path, cible: Path) -> None:
+    """Remplace le contenu de travail de `cible` par les fichiers ordinaires de `source` (sans .git, .equipe, liens)."""
+    for element in cible.iterdir():
+        if element.name == ".git":
+            continue
+        if element.is_dir() and not element.is_symlink():
+            shutil.rmtree(element)
+        else:
+            element.unlink()
+    for racine, dossiers, fichiers in os.walk(source, followlinks=False):
+        relatif = Path(racine).relative_to(source)
+        if relatif == Path("."):
+            dossiers[:] = [d for d in dossiers if d not in (".git", ".equipe")]
+        dossiers[:] = [d for d in dossiers if not (Path(racine) / d).is_symlink()]
+        for nom in fichiers:
+            origine = Path(racine) / nom
+            if origine.is_symlink() or not origine.is_file():
+                continue
+            (cible / relatif).mkdir(parents=True, exist_ok=True)
+            shutil.copy2(origine, cible / relatif / nom)
+
+
 def finaliser(espace: Espace) -> str:
-    """Développement : commite le reste, rapatrie la branche dans le vrai dépôt, renvoie le diff --stat."""
+    """Développement : intègre le travail de l'agent dans une copie neuve et de confiance, puis rapatrie la branche.
+
+    L'espace de l'agent est considéré comme hostile : aucune commande git n'y est lancée (ses hooks et sa
+    configuration pourraient s'exécuter hors bac à sable). Seuls ses fichiers ordinaires sont recopiés.
+    """
     if espace.mode != "developpement":
         return ""
-    _git(espace.dossier, "add", "-A")
-    if _git(espace.dossier, "diff", "--cached", "--quiet", verifier=False).returncode != 0:
-        _git(espace.dossier, "commit", "--quiet", "-m", _message_de_l_agent(espace) or MESSAGE_RESTE)
-    _git(espace.depot, "fetch", "--quiet", str(espace.dossier), f"{espace.branche}:{espace.branche}")
-    return _git(espace.depot, "diff", "--stat", f"{espace.base_depart or espace.base_main}...{espace.branche}").stdout.strip()
+    confiance = Path(tempfile.mkdtemp(prefix="ia-integration-"))
+    try:
+        copie = confiance / "depot"
+        _git_confiance(confiance, "clone", "--quiet", "--no-local", str(espace.depot), str(copie))
+        _git_confiance(copie, "checkout", "--quiet", "-b", espace.branche, espace.base_depart or espace.base_main)
+        _recopier_travail(espace.dossier, copie)
+        _git_confiance(copie, "add", "-A")
+        if _git_confiance(copie, "diff", "--cached", "--quiet", verifier=False).returncode != 0:
+            _git_confiance(copie, "commit", "--quiet", "-m", _message_de_l_agent(espace) or MESSAGE_RESTE)
+        _git_confiance(espace.depot, "fetch", "--quiet", str(copie), f"{espace.branche}:{espace.branche}")
+    finally:
+        shutil.rmtree(confiance, ignore_errors=True)
+    return _git_confiance(
+        espace.depot, "diff", "--stat", f"{espace.base_depart or espace.base_main}...{espace.branche}"
+    ).stdout.strip()
 
 
 def main_intact(espace: Espace) -> bool:

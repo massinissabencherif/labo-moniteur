@@ -127,6 +127,14 @@ def _lancer(commande: list[str], cwd: Path, traducteur, ctx_ecrire, delai_s: int
                 for evt in traducteur.traduire(donnees):
                     ctx_ecrire(evt)
         code = processus.wait()
+    except BaseException:
+        # Toute erreur pendant la lecture : l'agent ne doit pas continuer seul en arrière-plan.
+        try:
+            os.killpg(processus.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        processus.wait()
+        raise
     finally:
         minuteur.cancel()
     return code, depasse.is_set()
@@ -175,7 +183,13 @@ def deleguer(
 
     projet = Path(depot).resolve().name if depot else None
     ctx = Contexte(agent=agent, session=dossier.name, projet=projet)
-    journaliser = lambda evt: ecrire(evt, cfg)  # noqa: E731
+    def journaliser(evt: dict) -> None:
+        """Le journal sert au suivi : son indisponibilité ne doit jamais interrompre une délégation."""
+        try:
+            ecrire(evt, cfg)
+        except Exception:  # noqa: BLE001
+            pass
+
     source = NOMS[_BRANCHE_IA.match(depuis).group(1)] if depuis and _BRANCHE_IA.match(depuis) else "Claude"
     journaliser(nouvel_evenement(agent, "delegation", f"{source} → {NOMS[agent]} : {titre}",
                                  detail=f"mode {MODES_LISIBLES[mode]}, chantier {chantier}",
@@ -195,17 +209,20 @@ def deleguer(
             commande = [*commande_codex(espace, effort, chemin_rep), prompt]
         else:
             commande = [*commande_agy(espace, effort, delai_s), prompt]
+        raison = None
         try:
             code, depasse = _lancer(commande, espace.dossier, traducteur, journaliser, delai_s, err)
         except OSError as exc:
             code, depasse = -1, False
             err.write(f"lancement impossible : {exc}\n")
+        except Exception as exc:  # noqa: BLE001 — toujours finir par un rapport et un statut
+            code, depasse = -1, False
+            raison = f"erreur interne : {exc!r}"
     duree = round(time.monotonic() - debut)
 
-    raison = None
-    if depasse:
+    if raison is None and depasse:
         raison = f"délai dépassé ({delai_s} s)"
-    elif code != 0:
+    elif raison is None and code != 0:
         raison = f"l'agent s'est terminé avec le code {code}"
 
     stat = ""
@@ -214,6 +231,8 @@ def deleguer(
             stat = finaliser(espace)
         except subprocess.CalledProcessError as exc:
             raison = f"rapatriement impossible : {exc.stderr or exc}"
+        except Exception as exc:  # noqa: BLE001
+            raison = f"erreur interne au rapatriement : {exc!r}"
     if not main_intact(espace):
         raison = "main a été modifié pendant la délégation"
         journaliser(nouvel_evenement(agent, "erreur", "✖ main a été modifié pendant la délégation",
