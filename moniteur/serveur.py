@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
+import os
+import sys
+import tempfile
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -14,6 +19,39 @@ from moniteur.journal import actions_du_jour, etat_agents, lire_depuis
 
 
 _PAGE = Path(__file__).resolve().parent.parent / "web" / "index.html"
+# Le tableau de bord est généré par hub-mcp (bibliothèque standard uniquement), importé à la demande.
+_HUB_MCP = Path(os.environ.get("LABO_HUB_MCP", Path.home() / "Desktop" / "hub-mcp"))
+
+
+def _module_hub_mcp():
+    if str(_HUB_MCP) not in sys.path:
+        sys.path.insert(0, str(_HUB_MCP))
+    from hub_mcp import config as config_hub
+    from hub_mcp import tableau
+
+    return config_hub, tableau
+
+
+def _tableau_html() -> str:
+    config_hub, tableau = _module_hub_mcp()
+    return tableau.rendre_html(tableau.donnees_tableau(config_hub.charger_config()))
+
+
+def _tableau_pdf() -> bytes:
+    _, tableau = _module_hub_mcp()
+    html = _tableau_html()
+    with tempfile.TemporaryDirectory(prefix="tableau-") as dossier:
+        sortie = tableau.exporter_pdf(html, Path(dossier) / "tableau.pdf")
+        return Path(sortie).read_bytes()
+
+
+def _page_indisponible(raison: str) -> bytes:
+    texte = html.escape(raison)
+    return (
+        "<!DOCTYPE html><html lang=\"fr\"><meta charset=\"utf-8\"><title>Tableau indisponible</title>"
+        "<body style=\"font:14px/20px -apple-system,system-ui,sans-serif;margin:48px;color:#1e1d1a\">"
+        f"<h1 style=\"font-size:20px;font-weight:600\">Tableau indisponible</h1><p>{texte}</p></body></html>"
+    ).encode("utf-8")
 
 
 class _Gestionnaire(BaseHTTPRequestHandler):
@@ -65,6 +103,24 @@ class _Gestionnaire(BaseHTTPRequestHandler):
         if chemin == "/api/avancees":
             self._envoyer_json(200, avancees(self.cfg))
             return
+        if chemin == "/tableau":
+            try:
+                corps, statut = _tableau_html().encode("utf-8"), 200
+            except Exception as exc:  # noqa: BLE001 — page d'erreur lisible plutôt qu'un 500 opaque
+                corps, statut = _page_indisponible(f"{type(exc).__name__} : {exc}"), 503
+            self._envoyer_octets(statut, corps, "text/html; charset=utf-8")
+            return
+        if chemin == "/tableau.pdf":
+            try:
+                corps = _tableau_pdf()
+            except Exception as exc:  # noqa: BLE001
+                self._envoyer_octets(503, _page_indisponible(f"{type(exc).__name__} : {exc}"),
+                                     "text/html; charset=utf-8")
+                return
+            nom = f"tableau-labo-{date.today().isoformat()}.pdf"
+            self._envoyer_octets(200, corps, "application/pdf",
+                                 {"Content-Disposition": f'attachment; filename="{nom}"'})
+            return
         self._envoyer_json(404, {"erreur": "introuvable"})
 
     def __getattr__(self, nom: str):
@@ -89,6 +145,17 @@ class _Gestionnaire(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(contenu)))
         self.end_headers()
         self.wfile.write(contenu)
+
+    def _envoyer_octets(self, statut: int, corps: bytes, type_contenu: str, entetes: dict | None = None) -> None:
+        self.send_response(statut)
+        self.send_header("Content-Type", type_contenu)
+        self.send_header("Cache-Control", "no-store")
+        for cle, valeur in (entetes or {}).items():
+            self.send_header(cle, valeur)
+        self.send_header("Content-Length", str(len(corps)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(corps)
 
     def _envoyer_json(
         self,

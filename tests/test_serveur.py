@@ -224,3 +224,41 @@ def test_entetes_json(serveur, cfg):
 
 def test_lie_a_localhost(serveur):
     assert serveur.server_address[0] == "127.0.0.1"
+
+
+def test_tableau_html(serveur, monkeypatch):
+    monkeypatch.setattr(module_serveur, "_tableau_html", lambda: "<!DOCTYPE html><html><body>Labo IA</body></html>")
+    statut, corps, entetes = _requete_brute(serveur, "GET", "/tableau")
+    assert statut == 200
+    assert entetes["Content-Type"] == "text/html; charset=utf-8"
+    assert entetes["Cache-Control"] == "no-store"
+    assert "Labo IA" in corps.decode("utf-8")
+
+
+def test_tableau_indisponible(serveur, monkeypatch):
+    def echec():
+        raise ImportError("hub_mcp introuvable")
+    monkeypatch.setattr(module_serveur, "_tableau_html", echec)
+    statut, corps, entetes = _requete_brute(serveur, "GET", "/tableau")
+    assert statut == 503
+    assert entetes["Content-Type"] == "text/html; charset=utf-8"
+    assert "Tableau indisponible" in corps.decode("utf-8")
+    assert "hub_mcp introuvable" in corps.decode("utf-8")
+
+
+def test_tableau_pdf(serveur, monkeypatch):
+    monkeypatch.setattr(module_serveur, "_tableau_pdf", lambda: b"%PDF-1.7 faux")
+    statut, corps, entetes = _requete_brute(serveur, "GET", "/tableau.pdf")
+    assert statut == 200
+    assert entetes["Content-Type"] == "application/pdf"
+    assert entetes["Content-Disposition"].startswith('attachment; filename="tableau-labo-')
+    assert corps == b"%PDF-1.7 faux"
+
+
+def test_tableau_pdf_indisponible(serveur, monkeypatch):
+    def echec():
+        raise RuntimeError("Chrome introuvable")
+    monkeypatch.setattr(module_serveur, "_tableau_pdf", echec)
+    statut, corps, _ = _requete_brute(serveur, "GET", "/tableau.pdf")
+    assert statut == 503
+    assert "Chrome introuvable" in corps.decode("utf-8")
