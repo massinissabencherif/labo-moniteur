@@ -113,7 +113,7 @@
       font-weight: bold;
     }
 
-    #agents, #projet, #usage { flex: 0 0 auto; }
+    #agents, #projet, #usage, #missions { flex: 0 0 auto; }
 
     #avancees {
       flex: 1 1 auto;
@@ -194,6 +194,12 @@
     .jauge-remplie.haute { background: #b05f00; }
     .jauge-remplie.critique { background: #a00000; }
     .usage-releve { color: #5a5a5a; font-size: 11px; }
+
+    .mission { margin: 2px 0 7px; }
+    .mission-tete { font-weight: bold; }
+    .mission-info { color: #5a5a5a; font-size: 11px; }
+    .mission-succes { color: #006400; }
+    .mission-echec { color: #a00000; }
 
     .avancee-ligne {
       padding: 3px 1px;
@@ -398,6 +404,11 @@
           <div id="liste-avancees" class="liste-avancees" aria-live="polite"></div>
         </fieldset>
 
+        <fieldset id="missions">
+          <legend>⑦ Missions en cours</legend>
+          <div id="liste-missions">Chargement…</div>
+        </fieldset>
+
         <fieldset id="usage">
           <legend>⑥ Usage des stagiaires</legend>
           <div id="liste-usage">Chargement…</div>
@@ -461,6 +472,7 @@
     const prochaineEtape = document.getElementById("prochaine-etape");
     const listeAvancees = document.getElementById("liste-avancees");
     const listeUsage = document.getElementById("liste-usage");
+    const listeMissions = document.getElementById("liste-missions");
     const listeJournal = document.getElementById("liste-journal");
     const detailJournal = document.getElementById("detail-journal");
     const detailTexte = document.getElementById("detail-texte");
@@ -795,6 +807,73 @@
       return true;
     }
 
+    function duree(secondes) {
+      const s = Math.max(0, Number(secondes) || 0);
+      const minutes = Math.floor(s / 60);
+      return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min ${s % 60} s`;
+    }
+
+    function blocMission(mission, enCours) {
+      const bloc = document.createElement("div");
+      bloc.className = "mission";
+      const tete = document.createElement("div");
+      tete.className = "mission-tete";
+      const agent = nomsAgents[mission.agent] || mission.agent || "?";
+      tete.textContent = `${enCours ? "⏳" : "✔"} ${agent} — ${mission.titre || "sans titre"}`;
+      bloc.appendChild(tete);
+      const info = document.createElement("div");
+      info.className = "mission-info";
+      const morceaux = [];
+      if (mission.chantier) morceaux.push(`chantier ${mission.chantier}`);
+      if (mission.mode) morceaux.push(mission.mode);
+      morceaux.push(enCours ? `depuis ${duree(mission.duree_s)}` : `en ${duree(mission.duree_s)}`);
+      morceaux.push(`${Number(mission.actions) || 0} actions`);
+      info.textContent = morceaux.join(" · ");
+      bloc.appendChild(info);
+      if (enCours && mission.derniere_action) {
+        const derniere = document.createElement("div");
+        derniere.className = "mission-info";
+        derniere.textContent = `${heureLocale(mission.derniere_ts)} ${mission.derniere_action}`.slice(0, 140);
+        bloc.appendChild(derniere);
+      }
+      if (!enCours && mission.resultat) {
+        const resultat = document.createElement("span");
+        resultat.className = mission.resultat === "succès" ? "mission-succes" : "mission-echec";
+        resultat.textContent = ` (${mission.resultat})`;
+        tete.appendChild(resultat);
+      }
+      return bloc;
+    }
+
+    function afficherMissions(donnees) {
+      vider(listeMissions);
+      const enCours = Array.isArray(donnees?.en_cours) ? donnees.en_cours.filter(estObjet) : [];
+      const terminees = Array.isArray(donnees?.terminees) ? donnees.terminees.filter(estObjet) : [];
+      if (enCours.length === 0) {
+        const vide = document.createElement("div");
+        vide.className = "vide";
+        vide.textContent = "Aucune mission en cours.";
+        listeMissions.appendChild(vide);
+      }
+      enCours.forEach((mission) => listeMissions.appendChild(blocMission(mission, true)));
+      if (terminees.length > 0) {
+        const titre = document.createElement("div");
+        titre.className = "mission-info";
+        titre.textContent = "Dernières terminées :";
+        listeMissions.appendChild(titre);
+        terminees.slice(0, 3).forEach((mission) => listeMissions.appendChild(blocMission(mission, false)));
+      }
+    }
+
+    async function chargerMissions() {
+      const reponse = await fetch("/api/missions", {cache: "no-store"});
+      if (!reponse.ok) throw new Error(`Réponse missions : ${reponse.status}`);
+      const donnees = await reponse.json();
+      if (!estObjet(donnees)) return false;
+      afficherMissions(donnees);
+      return true;
+    }
+
     async function boucleRafraichissement() {
       try {
         await chargerEvenements();
@@ -810,6 +889,15 @@
           noterEchec();
         }
         etatPage.prochaineAvancees = Date.now() + (succesAvancees ? 60000 : 5000);
+      }
+
+      if (Date.now() >= (etatPage.prochaineMissions || 0)) {
+        try {
+          await chargerMissions();
+        } catch (erreur) {
+          noterEchec();
+        }
+        etatPage.prochaineMissions = Date.now() + 5000;
       }
 
       if (Date.now() >= (etatPage.prochaineUsage || 0)) {

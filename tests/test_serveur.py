@@ -284,3 +284,13 @@ def test_usage_stagiaires_erreur(serveur, monkeypatch):
     statut, corps, _ = _json(serveur, "/api/usage")
     assert statut == 500
     assert corps == {"erreur": "erreur interne"}
+
+
+def test_missions(serveur, monkeypatch):
+    attendu = {"en_cours": [{"titre": "lot A"}], "terminees": []}
+    monkeypatch.setattr(module_serveur, "missions", lambda cfg: attendu)
+
+    statut, corps, _ = _json(serveur, "/api/missions")
+
+    assert statut == 200
+    assert corps == attendu
