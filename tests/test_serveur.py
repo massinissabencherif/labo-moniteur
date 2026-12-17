@@ -262,3 +262,25 @@ def test_tableau_pdf_indisponible(serveur, monkeypatch):
     statut, corps, _ = _requete_brute(serveur, "GET", "/tableau.pdf")
     assert statut == 503
     assert "Chrome introuvable" in corps.decode("utf-8")
+
+
+def test_usage_stagiaires(serveur, monkeypatch):
+    attendu = {"codex": {"releve": "x", "fenetres": []}, "antigravity": None}
+    monkeypatch.setattr(module_serveur, "usage_stagiaires", lambda: attendu)
+
+    statut, corps, entetes = _json(serveur, "/api/usage")
+
+    assert statut == 200
+    assert corps == attendu
+    assert entetes["Cache-Control"] == "no-store"
+
+
+def test_usage_stagiaires_erreur(serveur, monkeypatch):
+    def lever():
+        raise RuntimeError("panne")
+
+    monkeypatch.setattr(module_serveur, "usage_stagiaires", lever)
+
+    statut, corps, _ = _json(serveur, "/api/usage")
+    assert statut == 500
+    assert corps == {"erreur": "erreur interne"}

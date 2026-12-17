@@ -16,6 +16,7 @@ from urllib.parse import parse_qs
 from moniteur.avancees import avancees
 from moniteur.config import Config, charger_config
 from moniteur.journal import actions_du_jour, etat_agents, lire_depuis
+from moniteur.usage import usage_stagiaires
 
 
 _PAGE = Path(__file__).resolve().parent.parent / "web" / "index.html"
@@ -102,6 +103,9 @@ class _Gestionnaire(BaseHTTPRequestHandler):
             return
         if chemin == "/api/avancees":
             self._envoyer_json(200, avancees(self.cfg))
+            return
+        if chemin == "/api/usage":
+            self._envoyer_json(200, usage_stagiaires())
             return
         if chemin == "/tableau":
             try:
