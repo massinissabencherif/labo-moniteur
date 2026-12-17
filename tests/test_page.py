@@ -73,6 +73,7 @@ def test_types_en_liste_blanche():
 def test_emetteur_livre_nomme():
     page = lire_page()
     assert re.search(r'livre:\s*"📒 Livre"', page)
+    assert 'enclume: "⚒️ Enclume"' in page
 
 
 def test_colonne_gauche_defile_sans_deborder():
