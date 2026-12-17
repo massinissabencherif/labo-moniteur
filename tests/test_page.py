@@ -11,7 +11,7 @@ def lire_page() -> str:
 
 def test_identifiants():
     page = lire_page()
-    for identifiant in ("agents", "projet", "avancees", "usage", "missions", "journal", "etat"):
+    for identifiant in ("agents", "projet", "avancees", "usage", "missions", "vps", "journal", "etat"):
         assert f'id="{identifiant}"' in page
 
 
@@ -34,7 +34,7 @@ def test_pas_d_insertion_html():
 
 def test_api_et_intervalles():
     page = lire_page()
-    for valeur in ("/api/evenements", "apres=", "/api/avancees", "/api/usage", "/api/missions", "2000", "60000", "500"):
+    for valeur in ("/api/evenements", "apres=", "/api/avancees", "/api/usage", "/api/missions", "/api/vps", "2000", "60000", "500"):
         assert valeur in page
 
 
@@ -47,7 +47,7 @@ def test_fond_bureau():
 
 def test_numerotation_complete():
     page = lire_page()
-    for numero in ("①", "②", "③", "④", "⑤", "⑥", "⑦"):
+    for numero in ("①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧"):
         assert numero in page
 
 

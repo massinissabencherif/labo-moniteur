@@ -115,7 +115,7 @@
       font-weight: bold;
     }
 
-    #agents, #projet, #usage, #missions { flex: 0 0 auto; }
+    #agents, #projet, #usage, #missions, #vps { flex: 0 0 auto; }
 
     #avancees {
       flex: 1 1 auto;
@@ -203,6 +203,15 @@
     .mission-info { color: #5a5a5a; font-size: 11px; }
     .mission-succes { color: #006400; }
     .mission-echec { color: #a00000; }
+
+    .voyant { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border: 1px solid #404040; border-radius: 50%; }
+    .voyant.vert { background: #1e9e1e; }
+    .voyant.orange { background: #e08a00; }
+    .voyant.rouge { background: #c00000; }
+    .vps-tete { font-weight: bold; margin-bottom: 4px; }
+    .vps-services span { margin-right: 10px; white-space: nowrap; }
+    .vps-alerte.rouge { color: #a00000; font-weight: bold; }
+    .vps-alerte.orange { color: #b05f00; }
 
     .avancee-ligne {
       padding: 3px 1px;
@@ -412,6 +421,11 @@
           <div id="liste-missions">Chargement…</div>
         </fieldset>
 
+        <fieldset id="vps">
+          <legend>⑧ Santé du VPS</legend>
+          <div id="contenu-vps">Chargement…</div>
+        </fieldset>
+
         <fieldset id="usage">
           <legend>⑥ Usage des stagiaires</legend>
           <div id="liste-usage">Chargement…</div>
@@ -476,6 +490,7 @@
     const listeAvancees = document.getElementById("liste-avancees");
     const listeUsage = document.getElementById("liste-usage");
     const listeMissions = document.getElementById("liste-missions");
+    const contenuVps = document.getElementById("contenu-vps");
     const listeJournal = document.getElementById("liste-journal");
     const detailJournal = document.getElementById("detail-journal");
     const detailTexte = document.getElementById("detail-texte");
@@ -877,6 +892,95 @@
       return true;
     }
 
+    function voyant(niveau) {
+      const pastille = document.createElement("span");
+      pastille.className = `voyant ${["vert", "orange", "rouge"].includes(niveau) ? niveau : "rouge"}`;
+      pastille.setAttribute("aria-label", niveau);
+      return pastille;
+    }
+
+    function jaugeVps(libelle, pourcent, texte) {
+      const ligne = document.createElement("div");
+      ligne.className = "usage-ligne";
+      const nom = document.createElement("span");
+      nom.textContent = libelle;
+      const jauge = document.createElement("div");
+      jauge.className = "jauge";
+      const p = Math.min(100, Math.max(0, Number(pourcent) || 0));
+      const remplie = document.createElement("div");
+      remplie.className = p >= 90 ? "jauge-remplie critique" : p >= 70 ? "jauge-remplie haute" : "jauge-remplie";
+      remplie.style.width = `${p}%`;
+      jauge.appendChild(remplie);
+      const valeur = document.createElement("span");
+      valeur.textContent = texte;
+      ligne.append(nom, jauge, valeur);
+      return ligne;
+    }
+
+    function afficherVps(d) {
+      vider(contenuVps);
+      const tete = document.createElement("div");
+      tete.className = "vps-tete";
+      tete.appendChild(voyant(d?.etat));
+      if (!d?.joignable) {
+        tete.appendChild(document.createTextNode("VPS injoignable"));
+        contenuVps.appendChild(tete);
+      } else {
+        const jours = Math.floor((Number(d.uptime_s) || 0) / 86400);
+        tete.appendChild(document.createTextNode(`${d.hote || "VPS"} · en marche depuis ${jours} j · noyau ${d.noyau || "?"}`));
+        contenuVps.appendChild(tete);
+        const disque = d.disque || {};
+        contenuVps.appendChild(jaugeVps("Disque /", disque.utilise_pct, `${Math.round(disque.utilise_pct || 0)} % · ${disque.libre_go ?? "?"} Go libres`));
+        const mem = d.memoire || {};
+        const memPct = mem.total_mo ? 100 * (1 - (mem.disponible_mo || 0) / mem.total_mo) : 0;
+        contenuVps.appendChild(jaugeVps("Mémoire", memPct, `${Math.round(memPct)} % · ${((mem.disponible_mo || 0) / 1024).toFixed(1)} Go dispo`));
+        const charge = Array.isArray(d.charge) ? d.charge : [];
+        contenuVps.appendChild(jaugeVps("Charge", 100 * (Number(charge[0]) || 0) / (Number(d.coeurs) || 1),
+          `${charge.map((c) => Number(c).toFixed(2)).join(" / ")} (${d.coeurs || "?"} cœurs)`));
+        const services = document.createElement("div");
+        services.className = "vps-services";
+        Object.entries(d.services || {}).forEach(([nom, etat]) => {
+          const element = document.createElement("span");
+          element.appendChild(voyant(etat === "active" ? "vert" : "rouge"));
+          element.appendChild(document.createTextNode(nom));
+          services.appendChild(element);
+        });
+        const enclume = document.createElement("span");
+        enclume.appendChild(voyant(d.enclume?.gvisor && d.enclume?.pare_feu ? "vert" : "rouge"));
+        enclume.appendChild(document.createTextNode("Enclume"));
+        services.appendChild(enclume);
+        contenuVps.appendChild(services);
+      }
+      (Array.isArray(d?.alertes) ? d.alertes.filter(estObjet) : []).forEach((a) => {
+        const ligne = document.createElement("div");
+        ligne.className = `vps-alerte ${a.niveau === "rouge" ? "rouge" : "orange"}`;
+        ligne.textContent = `⚠ ${a.texte || ""}`;
+        contenuVps.appendChild(ligne);
+      });
+      if (d?.joignable) {
+        const info = document.createElement("div");
+        info.className = "usage-releve";
+        const f2b = d.fail2ban || {};
+        info.textContent = `fail2ban : ${f2b.bannis ?? "?"} banni(s), ${f2b.total ?? "?"} au total · MAJ : ${d.maj?.total ?? "?"} (${d.maj?.securite ?? "?"} sécurité) · dernière veille : ${d.veille?.derniere_collecte || "aucune"}`;
+        contenuVps.appendChild(info);
+      }
+      if (d?.releve) {
+        const releve = document.createElement("div");
+        releve.className = "usage-releve";
+        releve.textContent = `Relevé : ${dateCourte(d.releve)} ${heureLocale(d.releve)}`;
+        contenuVps.appendChild(releve);
+      }
+    }
+
+    async function chargerVps() {
+      const reponse = await fetch("/api/vps", {cache: "no-store"});
+      if (!reponse.ok) throw new Error(`Réponse VPS : ${reponse.status}`);
+      const donnees = await reponse.json();
+      if (!estObjet(donnees)) return false;
+      afficherVps(donnees);
+      return true;
+    }
+
     async function boucleRafraichissement() {
       try {
         await chargerEvenements();
@@ -901,6 +1005,16 @@
           noterEchec();
         }
         etatPage.prochaineMissions = Date.now() + 5000;
+      }
+
+      if (Date.now() >= (etatPage.prochaineVps || 0)) {
+        let succesVps = false;
+        try {
+          succesVps = await chargerVps();
+        } catch (erreur) {
+          succesVps = false;
+        }
+        etatPage.prochaineVps = Date.now() + (succesVps ? 60000 : 20000);
       }
 
       if (Date.now() >= (etatPage.prochaineUsage || 0)) {

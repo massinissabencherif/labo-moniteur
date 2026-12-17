@@ -294,3 +294,11 @@ def test_missions(serveur, monkeypatch):
 
     assert statut == 200
     assert corps == attendu
+
+
+def test_sante_vps(serveur, monkeypatch):
+    attendu = {"joignable": True, "etat": "vert", "alertes": []}
+    monkeypatch.setattr(module_serveur, "releve_vps", lambda: attendu)
+    statut, corps, entetes = _json(serveur, "/api/vps")
+    assert statut == 200 and corps == attendu
+    assert entetes["Cache-Control"] == "no-store"

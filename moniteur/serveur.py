@@ -17,6 +17,7 @@ from moniteur.avancees import avancees
 from moniteur.config import Config, charger_config
 from moniteur.journal import actions_du_jour, etat_agents, lire_depuis
 from moniteur.missions import missions
+from moniteur.sante_vps import releve_vps
 from moniteur.usage import usage_stagiaires
 
 
@@ -107,6 +108,9 @@ class _Gestionnaire(BaseHTTPRequestHandler):
             return
         if chemin == "/api/missions":
             self._envoyer_json(200, missions(self.cfg))
+            return
+        if chemin == "/api/vps":
+            self._envoyer_json(200, releve_vps())
             return
         if chemin == "/api/usage":
             self._envoyer_json(200, usage_stagiaires())

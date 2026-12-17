@@ -1,0 +1,63 @@
+#!/usr/bin/python3 -I
+"""Relevé de santé du VPS, en lecture seule, au format JSON (interrogé par la Vigie via `ssh vps sante-vps`)."""
+import json
+import os
+import re
+import subprocess
+import time
+
+
+def lancer(args, delai=15):
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=delai, check=False)
+        return r.returncode, r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+
+def nombre(motif, texte):
+    m = re.search(motif, texte)
+    return int(m.group(1)) if m else None
+
+
+r = {"horodatage": int(time.time()), "hote": os.uname().nodename, "noyau": os.uname().release}
+with open("/proc/uptime") as f:
+    r["uptime_s"] = int(float(f.read().split()[0]))
+r["charge"] = [round(x, 2) for x in os.getloadavg()]
+r["coeurs"] = os.cpu_count()
+memoire = {}
+with open("/proc/meminfo") as f:
+    for ligne in f:
+        cle, valeur = ligne.split(":", 1)
+        memoire[cle] = int(valeur.split()[0])
+r["memoire"] = {"total_mo": memoire["MemTotal"] // 1024, "disponible_mo": memoire["MemAvailable"] // 1024}
+st = os.statvfs("/")
+r["disque"] = {
+    "total_go": round(st.f_blocks * st.f_frsize / 1e9, 1),
+    "libre_go": round(st.f_bavail * st.f_frsize / 1e9, 1),
+    "utilise_pct": round(100 * (1 - st.f_bavail / st.f_blocks), 1),
+    "inodes_pct": round(100 * (1 - st.f_favail / st.f_files), 1) if st.f_files else 0.0,
+}
+r["services"] = {s: (lancer(["systemctl", "is-active", s])[1] or "inconnu") for s in ("ssh", "docker", "fail2ban", "ufw")}
+_, echecs = lancer(["systemctl", "--failed", "--no-legend", "--plain"])
+r["unites_en_echec"] = [l.split()[0] for l in echecs.splitlines() if l.strip()]
+r["redemarrage_requis"] = os.path.exists("/var/run/reboot-required")
+paquets = []
+if os.path.exists("/var/run/reboot-required.pkgs"):
+    with open("/var/run/reboot-required.pkgs") as f:
+        paquets = sorted(set(f.read().split()))
+r["paquets_redemarrage"] = paquets[:10]
+_, maj = lancer(["apt", "list", "--upgradable"], delai=30)
+lignes = [l for l in maj.splitlines() if "/" in l]
+r["maj"] = {"total": len(lignes), "securite": sum("-security" in l for l in lignes)}
+_, f2b = lancer(["sudo", "-n", "fail2ban-client", "status", "sshd"])
+r["fail2ban"] = {"bannis": nombre(r"Currently banned:\s*(\d+)", f2b), "total": nombre(r"Total banned:\s*(\d+)", f2b)}
+r["enclume"] = {
+    "gvisor": lancer(["runsc", "--version"])[0] == 0,
+    "pare_feu": lancer(["sudo", "-n", "/usr/local/sbin/enclume-pare-feu", "--verifier"])[0] == 0,
+}
+jours = []
+if os.path.isdir("/srv/veille/data"):
+    jours = sorted(n for n in os.listdir("/srv/veille/data") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", n))
+r["veille"] = {"derniere_collecte": jours[-1] if jours else None}
+print(json.dumps(r, ensure_ascii=False))
