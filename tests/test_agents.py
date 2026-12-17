@@ -9,6 +9,7 @@ from moniteur.agents import (
     commande_codex,
     env_agent,
     preambule,
+    python_du_depot,
     settings_agy,
     trouver_agy,
     trouver_codex,
@@ -159,3 +160,20 @@ def test_preambule_agy_liste_les_commandes():
     relecture = preambule("antigravity", "relecture")
     assert "git status" in relecture and "mkdir" not in relecture
     assert "mkdir" not in preambule("codex", "developpement")
+
+
+def test_python_du_depot_permis_a_antigravity(tmp_path):
+    """Sans lui, `pytest` est refusé en développement et toute la session est annulée (constaté le 2026-12-18)."""
+    depot = tmp_path / "depot"
+    python = depot / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("", encoding="utf-8")
+    assert python_du_depot(depot) == python
+    assert python_du_depot(tmp_path / "sans-venv") is None and python_du_depot(None) is None
+    for mode in ("developpement", "relecture"):
+        allow = json.loads(settings_agy(mode, tmp_path / "clone", python))["permissions"]["allow"]
+        assert f"command({python})" in allow
+    assert not any(".venv" in r for r in json.loads(settings_agy("developpement", tmp_path))["permissions"]["allow"])
+    texte = preambule("antigravity", "developpement", python)
+    assert f"{python} -m pytest -q" in texte and "PYTHONPATH" in texte
+    assert str(python) not in preambule("codex", "developpement", python)

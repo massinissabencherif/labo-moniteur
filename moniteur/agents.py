@@ -72,7 +72,15 @@ def env_agent() -> dict[str, str]:
     return env
 
 
-def preambule(agent: str, mode: str) -> str:
+def python_du_depot(depot: Path | None) -> Path | None:
+    """Python de l'environnement du dépôt d'origine (dépendances de dev, pytest), s'il existe."""
+    if depot is None:
+        return None
+    python = Path(depot).resolve() / ".venv" / "bin" / "python"
+    return python if python.exists() else None
+
+
+def preambule(agent: str, mode: str, python: Path | None = None) -> str:
     """Règles fixes placées en tête de chaque consigne."""
     nom = {"codex": "Codex", "antigravity": "Antigravity"}.get(agent, agent)
     roles = {
@@ -101,7 +109,7 @@ def preambule(agent: str, mode: str) -> str:
         "",
         "Termine par un compte rendu en français : ce qui est fait, ce qui reste, les points d'attention.",
         "",
-        *_commandes_agy(agent, mode),
+        *_commandes_agy(agent, mode, python),
         "---",
         "",
     ])
@@ -111,22 +119,29 @@ def commandes_permises(mode: str) -> tuple[str, ...]:
     return _COMMANDES_LECTURE + (_COMMANDES_ECRITURE if mode == "developpement" else ())
 
 
-def _commandes_agy(agent: str, mode: str) -> list[str]:
+def _commandes_agy(agent: str, mode: str, python: Path | None = None) -> list[str]:
     """Antigravity annule toute sa session sur une commande non permise : il doit connaître la liste."""
     if agent != "antigravity" or mode == "recherche":
         return []
+    tests = []
+    if python is not None:
+        tests = [f"Pour les tests, lance exactement `{python} -m pytest -q` (Python du dépôt, avec ses dépendances), "
+                 "sans préfixe `PYTHONPATH=` ni `cd … &&` : un préfixe fait refuser la commande."]
     return [
         "Commandes shell permises (et rien d'autre) : " + ", ".join(commandes_permises(mode)) + ".",
+        *tests,
         "Toute autre commande arrête immédiatement ta session, sans compte rendu : pour lire, créer ou "
         "modifier des fichiers, préfère tes outils de fichiers.",
         "",
     ]
 
 
-def settings_agy(mode: str, dossier: Path) -> str:
+def settings_agy(mode: str, dossier: Path, python: Path | None = None) -> str:
     """Réglages de permissions d'Antigravity pour un espace donné (chemins absolus, jamais de joker)."""
     dossier = Path(dossier).resolve()
     allow = [f"read_file({dossier})", *(f"command({c})" for c in commandes_permises(mode))]
+    if python is not None:
+        allow.append(f"command({python})")
     allow.append(f"write_file({dossier})" if mode == "developpement" else f"write_file({dossier / '.equipe'})")
     return json.dumps({"permissions": {"allow": allow, "deny": list(DENY_AGY)}}, ensure_ascii=False)
 
@@ -144,6 +159,6 @@ def commande_agy(espace: Espace, effort: str, delai_s: int) -> list[str]:
     mode = ["--mode", "accept-edits"] if espace.mode == "developpement" else []
     return [
         str(trouver_agy()), "--output-format", "stream-json", "--sandbox", *mode,
-        "--effort", effort, "--settings", settings_agy(espace.mode, espace.dossier),
+        "--effort", effort, "--settings", settings_agy(espace.mode, espace.dossier, python_du_depot(espace.depot)),
         "--print-timeout", f"{delai_s}s", "-p",
     ]

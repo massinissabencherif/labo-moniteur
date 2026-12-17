@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from moniteur.agents import commande_agy, commande_codex, env_agent, preambule
+from moniteur.agents import commande_agy, commande_codex, env_agent, preambule, python_du_depot
 from moniteur.config import Config, charger_config
 from moniteur.espace import (
     Espace,
@@ -205,7 +205,7 @@ def deleguer(
     with tempfile.NamedTemporaryFile("w+", dir=temporaire, suffix=".stderr", delete=False) as err, \
             tempfile.NamedTemporaryFile("w+", dir=temporaire, suffix=".reponse", delete=False) as rep:
         chemin_err, chemin_rep = Path(err.name), Path(rep.name)
-        prompt = preambule(agent, mode) + masquer(texte_consigne)
+        prompt = preambule(agent, mode, python_du_depot(depot)) + masquer(texte_consigne)
         if agent == "codex":
             commande = [*commande_codex(espace, effort, chemin_rep), prompt]
         else:
