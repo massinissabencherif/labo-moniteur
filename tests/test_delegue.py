@@ -216,3 +216,32 @@ def test_analyser_delai(texte, secondes):
 def test_analyser_delai_invalide():
     with pytest.raises(ValueError):
         analyser_delai("demain")
+
+
+def test_commande_refusee_par_antigravity_est_un_echec(depot, cfg_labo, consigne, monkeypatch):
+    """Antigravity annule sa session sur une commande refusée mais sort avec le code 0 (constaté le 2026-12-17)."""
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_FORMAT", "agy-refus")
+    resultat = _deleguer(cfg_labo, consigne, depot, agent="antigravity")
+    assert not resultat.ok and resultat.branche is None
+    rapport = resultat.rapport.read_text(encoding="utf-8")
+    assert "échec : commande refusée (hors liste blanche) : ls && mkdir sousdossier" in rapport
+    assert "ia/antigravity/essai" not in git(depot, "branch", "--list")
+    assert (cfg_labo.dossier / "clones" / "mon-projet-essai").is_dir()
+    assert any(e["type"] == "erreur" and "refusé" in e["resume"] for e in _journal(cfg_labo))
+
+
+@pytest.mark.parametrize("agent", ["codex", "antigravity"])
+def test_delegation_sans_compte_rendu_est_un_echec(depot, cfg_labo, consigne, monkeypatch, agent):
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_FORMAT", "muet")
+    resultat = _deleguer(cfg_labo, consigne, depot, agent=agent)
+    assert not resultat.ok and resultat.branche is None
+    assert "échec : l'agent n'a rendu aucun compte rendu" in resultat.rapport.read_text(encoding="utf-8")
+
+
+def test_developpement_sans_changement_ne_laisse_pas_de_branche(depot, cfg_labo, consigne, monkeypatch):
+    """L'agent rend compte sans rien modifier (ex. il refuse lui-même une commande) : rien à relire."""
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_MODE", "rien")
+    resultat = _deleguer(cfg_labo, consigne, depot)
+    assert resultat.ok and resultat.branche is None
+    assert "ia/codex/essai" not in git(depot, "branch", "--list")
+    assert "| Branche | — (aucun changement) |" in resultat.rapport.read_text(encoding="utf-8")

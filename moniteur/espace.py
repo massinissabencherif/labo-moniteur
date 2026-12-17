@@ -190,6 +190,19 @@ def finaliser(espace: Espace) -> str:
     ).stdout.strip()
 
 
+def retirer_branche_vide(espace: Espace) -> bool:
+    """Supprime la branche rapatriée si elle n'apporte aucun commit (rien à relire). Vrai si supprimée."""
+    if espace.mode != "developpement" or espace.depot is None or espace.branche is None:
+        return False
+    base = espace.base_depart or espace.base_main
+    tete = _git(espace.depot, "rev-parse", "--verify", "--quiet", f"refs/heads/{espace.branche}", verifier=False)
+    base_sha = _git(espace.depot, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}", verifier=False)
+    if tete.returncode != 0 or tete.stdout.strip() != base_sha.stdout.strip():
+        return False
+    _git(espace.depot, "branch", "-D", espace.branche)
+    return True
+
+
 def main_intact(espace: Espace) -> bool:
     """Vrai si la branche main du vrai dépôt n'a pas bougé depuis la préparation."""
     if espace.depot is None:

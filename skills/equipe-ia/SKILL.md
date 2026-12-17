@@ -76,7 +76,7 @@ important / mineur, avec fichier et ligne).
 | --- | --- | --- |
 | Réseau | aucun | recherche web via ses outils ; `curl`/`wget` refusés |
 | Écriture | uniquement dans son clone | son clone (développement) ou `.equipe/` (relecture, recherche) |
-| Commandes | toutes, dans le bac à sable | liste blanche : `git` (sans push/remote), `python`, `pytest`, `uv run`, `ls`, `cat`, `rg`… |
+| Commandes | toutes, dans le bac à sable | liste blanche (`moniteur/agents.py`, recopiée dans son préambule) : `git` (sans push/remote), `python`, `pytest`, `uv run`, `ls`, `cat`, `rg`, `grep`… ; en développement aussi `mkdir`, `cp`, `mv`, `find`, `sed`. **Toute autre commande annule sa session entière** |
 | Installer un paquet | impossible | refusé |
 | Ouvrir un port (même `127.0.0.1`) | impossible : tests HTTP/serveur en échec `PermissionError` | à vérifier |
 
@@ -101,6 +101,7 @@ sur la branche avant la relecture et indique le résultat dans la consigne de re
    - corrections éventuelles par Codex (`--depuis ia/<agent>/<slug>`, nouvelle branche `-2`) ;
    - fusion par Claude : `git switch <branche de travail> && git merge --no-ff ia/<agent>/<slug>`, suite de tests
      complète, puis `git branch -d ia/<agent>/<slug>` (et les `-2`…).
+   Si le rapport indique « Branche : — (aucun changement) », l'agent n'a rien modifié : lire son compte rendu.
 3. **Échec** : le rapport donne la raison, les erreurs de l'agent et l'espace conservé
    (`~/.labo-ia/clones/…`). Corriger la consigne et relancer, ou reprendre la main ; supprimer l'espace ensuite.
 4. Commiter la trace dans le hub (`hub/delegations/`) avec le reste de la session.
@@ -116,6 +117,7 @@ Quotas : `~/.gemini/bin/agy usage` pour Antigravity ; les jetons de chaque dél�
 | Citer une maquette ou une fiche par son chemin dans le hub | l'agent ne peut pas la lire et travaille à l'aveugle | la copier dans `hub/delegations/<chantier>/` |
 | Commande de test qui télécharge (`uv run --with`) | échec de Codex, sans réseau | `<dépôt>/.venv/bin/python -m pytest -q` |
 | Demander à Antigravity de vérifier une URL avec `curl` | refusé par la liste de refus | demander une vérification par recherche web et des sources |
+| Consigne qui exige d'Antigravity une commande hors liste (`chmod`, `npm`, `rm`…) | il refuse et le dit, ou sa session est annulée : « échec : commande refusée (hors liste blanche) : … » | passer par ses outils de fichiers ou `python3`, ou confier la tâche à Codex |
 | Lancer `agy --mode plan` à la main | il n'exécute rien, il rend un plan | passer par `ia-delegue` |
 | Fusionner sans relancer toute la suite | régressions invisibles | suite complète après chaque fusion |
 | S'étonner du commit « ia-delegue : modifications non commitées » | l'agent n'a pas laissé de message | normal si `.equipe/message-commit.txt` manque ; renommer à la fusion si besoin |

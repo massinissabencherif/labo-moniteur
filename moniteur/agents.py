@@ -12,13 +12,17 @@ from moniteur.espace import Espace
 _VERSION_CODEX = re.compile(r"openai\.chatgpt-([\d.]+)-darwin-arm64")
 
 # Commandes autorisées à Antigravity, par mode. Jamais de push, de remote, de SSH ni de joker.
+# En mode non interactif, toute autre commande annule la session entière (voir TraducteurAgy._fin) :
+# la liste doit couvrir le travail courant, et le préambule la donne à l'agent.
+# Lecture : uniquement des commandes incapables d'écrire (pas sort -o, tree -o, uniq, find -delete, sed -i).
 _COMMANDES_LECTURE = (
     "git status", "git diff", "git log", "git show", "git branch", "git rev-parse", "git ls-files",
-    "ls", "cat", "head", "tail", "wc", "rg",
+    "ls", "cat", "head", "tail", "wc", "rg", "grep", "pwd", "diff", "stat", "file", "du", "which",
+    "basename", "dirname",
 )
 _COMMANDES_ECRITURE = (
     "git add", "git commit", "git checkout", "git switch", "git restore", "git stash", "git mv", "git rm",
-    "python3", "python", "pytest", "uv run",
+    "python3", "python", "pytest", "uv run", "mkdir", "touch", "cp", "mv", "find", "sed",
 )
 ALLOW_AGY: tuple[str, ...] = tuple(f"command({c})" for c in _COMMANDES_LECTURE + _COMMANDES_ECRITURE)
 DENY_AGY: tuple[str, ...] = (
@@ -64,6 +68,7 @@ def env_agent() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k in ENV_TRANSMIS or k.startswith(PREFIXE_TRANSMIS)}
     env["GIT_SSH_COMMAND"] = "false"
     env["GIT_TERMINAL_PROMPT"] = "0"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env
 
 
@@ -96,19 +101,33 @@ def preambule(agent: str, mode: str) -> str:
         "",
         "Termine par un compte rendu en français : ce qui est fait, ce qui reste, les points d'attention.",
         "",
+        *_commandes_agy(agent, mode),
         "---",
         "",
     ])
 
 
+def commandes_permises(mode: str) -> tuple[str, ...]:
+    return _COMMANDES_LECTURE + (_COMMANDES_ECRITURE if mode == "developpement" else ())
+
+
+def _commandes_agy(agent: str, mode: str) -> list[str]:
+    """Antigravity annule toute sa session sur une commande non permise : il doit connaître la liste."""
+    if agent != "antigravity" or mode == "recherche":
+        return []
+    return [
+        "Commandes shell permises (et rien d'autre) : " + ", ".join(commandes_permises(mode)) + ".",
+        "Toute autre commande arrête immédiatement ta session, sans compte rendu : pour lire, créer ou "
+        "modifier des fichiers, préfère tes outils de fichiers.",
+        "",
+    ]
+
+
 def settings_agy(mode: str, dossier: Path) -> str:
     """Réglages de permissions d'Antigravity pour un espace donné (chemins absolus, jamais de joker)."""
     dossier = Path(dossier).resolve()
-    allow = [f"read_file({dossier})", *(f"command({c})" for c in _COMMANDES_LECTURE)]
-    if mode == "developpement":
-        allow += [f"write_file({dossier})", *(f"command({c})" for c in _COMMANDES_ECRITURE)]
-    else:
-        allow.append(f"write_file({dossier / '.equipe'})")
+    allow = [f"read_file({dossier})", *(f"command({c})" for c in commandes_permises(mode))]
+    allow.append(f"write_file({dossier})" if mode == "developpement" else f"write_file({dossier / '.equipe'})")
     return json.dumps({"permissions": {"allow": allow, "deny": list(DENY_AGY)}}, ensure_ascii=False)
 
 

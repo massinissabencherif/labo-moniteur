@@ -116,3 +116,26 @@ def test_agy_outil_actif_ignore(ctx_agy):
 def test_agy_ligne_inconnue(ctx_agy):
     assert TraducteurAgy(ctx_agy).traduire({"event": "bizarre"}) == []
     assert TraducteurAgy(ctx_agy).traduire({}) == []
+
+
+def test_agy_commande_refusee(ctx_agy):
+    """Flux réel (2026-12-18) : commande hors liste blanche → Antigravity annule tout, statut SUCCESS, réponse vide."""
+    traducteur = TraducteurAgy(ctx_agy)
+    evenements = _rejouer(traducteur, "agy-refus.jsonl")
+    assert traducteur.refus == ["ls && mkdir sousdossier"]
+    assert traducteur.dernier_message == ""
+    erreurs = [e for e in evenements if e["type"] == "erreur"]
+    assert [e["resume"] for e in erreurs] == ["✖ refusé : run_command : ls && mkdir sousdossier"]
+
+
+def test_agy_refus_sans_etape_visible(ctx_agy):
+    traducteur = TraducteurAgy(ctx_agy)
+    traducteur.traduire({"event": "result", "result": {"status": "SUCCESS", "response": "",
+                         "denied_actions": [{"action": "command", "display_name": "Bash"}]}})
+    assert traducteur.refus == ["Bash"]
+
+
+def test_agy_sans_refus(ctx_agy):
+    traducteur = TraducteurAgy(ctx_agy)
+    _rejouer(traducteur, "agy.jsonl")
+    assert traducteur.refus == []

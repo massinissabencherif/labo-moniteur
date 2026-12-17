@@ -33,6 +33,7 @@ from moniteur.espace import (
     main_intact,
     nettoyer,
     preparer_espace,
+    retirer_branche_vide,
 )
 from moniteur.journal import ecrire, nouvel_evenement
 from moniteur.masquage import masquer
@@ -225,10 +226,20 @@ def deleguer(
     elif raison is None and code != 0:
         raison = f"l'agent s'est terminé avec le code {code}"
 
-    stat = ""
+    compte_rendu = traducteur.dernier_message
+    if not compte_rendu and chemin_rep.exists():
+        compte_rendu = chemin_rep.read_text(encoding="utf-8", errors="replace")
+    # Un code 0 ne suffit pas : Antigravity sort avec 0 et sans réponse quand il annule sa session.
+    if raison is None and traducteur.refus:
+        raison = "commande refusée (hors liste blanche) : " + " ; ".join(traducteur.refus)
+    elif raison is None and not compte_rendu.strip():
+        raison = "l'agent n'a rendu aucun compte rendu"
+
+    stat, vide = "", False
     if raison is None:
         try:
             stat = finaliser(espace)
+            vide = not stat and retirer_branche_vide(espace)
         except subprocess.CalledProcessError as exc:
             raison = f"rapatriement impossible : {exc.stderr or exc}"
         except Exception as exc:  # noqa: BLE001
@@ -242,9 +253,6 @@ def deleguer(
     if a_transmettre and a_transmettre.strip():
         _ajouter_notes(chantier_dossier, agent, titre, a_transmettre)
 
-    compte_rendu = traducteur.dernier_message
-    if not compte_rendu and chemin_rep.exists():
-        compte_rendu = chemin_rep.read_text(encoding="utf-8", errors="replace")
     annexes = []
     if raison:
         erreurs = chemin_err.read_text(encoding="utf-8", errors="replace")[-3000:].strip()
@@ -253,14 +261,14 @@ def deleguer(
         if espace.mode != "recherche" or espace.dossier.exists():
             annexes += ["## Espace conservé", "", f"`{espace.dossier}`", ""]
     ok = raison is None
-    branche = espace.branche if ok and mode == "developpement" else None
+    branche = espace.branche if ok and mode == "developpement" and not vide else None
     rapport = dossier / "rapport.md"
     _ecrire_rapport(rapport, {
         "Titre": titre,
         "Agent": NOMS[agent],
         "Mode": MODES_LISIBLES[mode],
         "Chantier": chantier,
-        "Branche": branche or "—",
+        "Branche": branche or ("— (aucun changement)" if vide else "—"),
         "Durée": f"{duree} s",
         "Jetons": str(traducteur.jetons),
         "Résultat": "succès" if ok else f"échec : {raison}",

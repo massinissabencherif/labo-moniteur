@@ -76,6 +76,7 @@ class TraducteurCodex:
         self.ctx = ctx
         self.dernier_message = ""
         self.jetons = 0
+        self.refus: list[str] = []  # Codex n'annule pas sa session sur un refus : toujours vide
 
     def traduire(self, ligne: dict) -> list[dict]:
         if ligne.get("type") == "turn.completed":
@@ -96,9 +97,13 @@ class TraducteurAgy:
         self.ctx = ctx
         self.dernier_message = ""
         self.jetons = 0
+        self.refus: list[str] = []  # commandes refusées : Antigravity annule alors toute sa session
         self._textes: dict[int, list[str]] = {}
+        self._en_erreur: list[tuple[str, str | None]] = []  # (résumé, commande) des outils à l'état ERROR
 
-    def _outil(self, etape: dict) -> list[dict]:
+    @staticmethod
+    def _decrire(etape: dict) -> tuple[str, str | None, str | None]:
+        """(résumé « outil : paramètre principal », commande ou paramètre principal, détail)."""
         info = etape.get("tool_info") or {}
         nom = etape.get("tool_name") or info.get("name") or "outil"
         parametres = info.get("parameters") or {}
@@ -107,6 +112,25 @@ class TraducteurAgy:
             principal = next(iter(parametres.values()))
         resume = f"{nom} : {principal}" if principal is not None else str(nom)
         detail = "\n".join(f"{cle} = {valeur}" for cle, valeur in parametres.items()) or None
+        return resume, None if principal is None else str(principal), detail
+
+    def _fin(self, resultat: dict) -> list[dict]:
+        """En mode non interactif, une commande hors liste blanche est « soft-denied » : Antigravity annule
+        la session, sans réponse, avec le statut SUCCESS et le code 0 (constaté le 2026-12-17/18)."""
+        refuses = [r for r in resultat.get("denied_actions") or [] if isinstance(r, dict)]
+        erreurs = self._en_erreur
+        self._en_erreur = []
+        if not refuses:
+            return [_evt(self.ctx, "erreur", _resume_court(f"✖ {resume}")) for resume, _ in erreurs]
+        if erreurs:
+            self.refus += [commande or resume for resume, commande in erreurs]
+            return [_evt(self.ctx, "erreur", _resume_court(f"✖ refusé : {resume}")) for resume, _ in erreurs]
+        self.refus += [str(r.get("display_name") or r.get("action") or "?") for r in refuses]
+        return [_evt(self.ctx, "erreur", _resume_court(f"✖ refusé : {nom}")) for nom in self.refus]
+
+    def _outil(self, etape: dict) -> list[dict]:
+        info = etape.get("tool_info") or {}
+        resume, _, detail = self._decrire(etape)
         code = _CODE_SORTIE_AGY.search(str(info.get("output") or ""))
         if code and int(code.group(1)) != 0:
             return [_evt(self.ctx, "erreur", _resume_court(f"✖ {resume}"), f"{detail or ''}\n{info.get('output')}")]
@@ -119,7 +143,7 @@ class TraducteurAgy:
             reponse = str(resultat.get("response") or "").strip()
             if reponse:
                 self.dernier_message = reponse
-            return []
+            return self._fin(resultat)
         if ligne.get("event") != "step_update":
             return []
         etape = ligne.get("step_update") or {}
@@ -127,6 +151,10 @@ class TraducteurAgy:
 
         if genre == "tool" and etat == "DONE":
             return self._outil(etape)
+        if genre == "tool" and etat == "ERROR":
+            resume, commande, _ = self._decrire(etape)
+            self._en_erreur.append((resume, commande))
+            return []
         if genre == "agent_response":
             if etape.get("text_delta"):
                 self._textes.setdefault(index, []).append(str(etape["text_delta"]))

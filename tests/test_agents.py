@@ -73,6 +73,7 @@ def test_env_agent_minimal(monkeypatch):
     assert env["LANG"] == "fr_FR.UTF-8"
     assert env["GIT_SSH_COMMAND"] == "false"
     assert env["GIT_TERMINAL_PROMPT"] == "0"
+    assert env["PYTHONDONTWRITEBYTECODE"] == "1"  # pas de __pycache__ commités par le rapatriement
     assert "SSH_AUTH_SOCK" in os.environ  # l'environnement du parent n'est pas modifié
 
 
@@ -138,3 +139,23 @@ def test_preambule():
     for consigne in (".equipe/", "a-transmettre.md", "message-commit.txt", "push", "main", "VPS", ".env", "compte rendu"):
         assert consigne in texte
     assert "lecture seule" in preambule("antigravity", "relecture")
+
+
+def test_settings_agy_commandes_de_fichiers(tmp_path):
+    dev = json.loads(settings_agy("developpement", tmp_path))["permissions"]["allow"]
+    relecture = json.loads(settings_agy("relecture", tmp_path))["permissions"]["allow"]
+    for commande in ("grep", "pwd", "diff", "stat"):
+        assert f"command({commande})" in dev and f"command({commande})" in relecture
+    # find (-delete, -exec) et sed (-i) peuvent écrire : développement seulement
+    for commande in ("mkdir", "touch", "cp", "mv", "find", "sed"):
+        assert f"command({commande})" in dev and f"command({commande})" not in relecture
+    for commande in ("rm", "sort", "tree", "uniq", "echo", "chmod"):
+        assert f"command({commande})" not in dev
+
+
+def test_preambule_agy_liste_les_commandes():
+    dev = preambule("antigravity", "developpement")
+    assert "mkdir" in dev and "git commit" in dev and "arrête" in dev
+    relecture = preambule("antigravity", "relecture")
+    assert "git status" in relecture and "mkdir" not in relecture
+    assert "mkdir" not in preambule("codex", "developpement")
