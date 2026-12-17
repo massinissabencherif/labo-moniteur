@@ -68,3 +68,8 @@ def test_types_en_liste_blanche():
         "delegation",
     ):
         assert f'"{type_evenement}"' in liste.group("types")
+
+
+def test_emetteur_livre_nomme():
+    page = lire_page()
+    assert re.search(r'livre:\s*"📒 Livre"', page)

@@ -435,7 +435,11 @@
       {cle: "antigravity", nom: "Antigravity", icone: "🔭"}
     ];
     const typesEvenements = ["statut", "action", "lecture", "message", "erreur", "delegation"];
-    const nomsAgents = Object.fromEntries(agentsConnus.map((agent) => [agent.cle, agent.nom]));
+    const autresEmetteurs = {livre: "📒 Livre"};
+    const nomsAgents = {
+      ...Object.fromEntries(agentsConnus.map((agent) => [agent.cle, agent.nom])),
+      ...autresEmetteurs,
+    };
     const etatPage = {
       curseur: null,
       evenements: [],
