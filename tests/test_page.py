@@ -73,3 +73,12 @@ def test_types_en_liste_blanche():
 def test_emetteur_livre_nomme():
     page = lire_page()
     assert re.search(r'livre:\s*"📒 Livre"', page)
+
+
+def test_colonne_gauche_defile_sans_deborder():
+    page = lire_page()
+    bloc = re.search(r"\.colonne-gauche\s*\{(?P<css>[^}]*)\}", page)
+    assert bloc is not None
+    assert "overflow-y: auto" in bloc.group("css")
+    ligne = re.search(r"\.usage-ligne\s*\{(?P<css>[^}]*)\}", page)
+    assert "white-space: nowrap" in page[ligne.start():ligne.end() + 400]

@@ -99,6 +99,8 @@
       flex-direction: column;
       gap: 8px;
       min-height: 0;
+      overflow-y: auto;
+      padding-right: 2px;
     }
 
     fieldset {
@@ -180,7 +182,8 @@
     .usage-nom { font-weight: bold; }
     .usage-ligne {
       display: grid;
-      grid-template-columns: 92px minmax(60px, 1fr) 150px;
+      grid-template-columns: 128px minmax(60px, 1fr) 150px;
+      white-space: nowrap;
       align-items: center;
       gap: 6px;
       margin: 2px 0;
