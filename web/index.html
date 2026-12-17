@@ -113,7 +113,7 @@
       font-weight: bold;
     }
 
-    #agents, #projet { flex: 0 0 auto; }
+    #agents, #projet, #usage { flex: 0 0 auto; }
 
     #avancees {
       flex: 1 1 auto;
@@ -175,6 +175,25 @@
       background: #fff;
       border: 2px inset #fff;
     }
+
+    .usage-agent { margin: 2px 0 6px; }
+    .usage-nom { font-weight: bold; }
+    .usage-ligne {
+      display: grid;
+      grid-template-columns: 92px minmax(60px, 1fr) 150px;
+      align-items: center;
+      gap: 6px;
+      margin: 2px 0;
+    }
+    .jauge {
+      height: 13px;
+      background: #fff;
+      border: 2px inset #fff;
+    }
+    .jauge-remplie { height: 100%; background: #0a246a; }
+    .jauge-remplie.haute { background: #b05f00; }
+    .jauge-remplie.critique { background: #a00000; }
+    .usage-releve { color: #5a5a5a; font-size: 11px; }
 
     .avancee-ligne {
       padding: 3px 1px;
@@ -378,6 +397,11 @@
           <legend>③ Dernières avancées</legend>
           <div id="liste-avancees" class="liste-avancees" aria-live="polite"></div>
         </fieldset>
+
+        <fieldset id="usage">
+          <legend>⑥ Usage des stagiaires</legend>
+          <div id="liste-usage">Chargement…</div>
+        </fieldset>
       </section>
 
       <fieldset id="journal">
@@ -432,6 +456,7 @@
     const resumeProjet = document.getElementById("resume-projet");
     const prochaineEtape = document.getElementById("prochaine-etape");
     const listeAvancees = document.getElementById("liste-avancees");
+    const listeUsage = document.getElementById("liste-usage");
     const listeJournal = document.getElementById("liste-journal");
     const detailJournal = document.getElementById("detail-journal");
     const detailTexte = document.getElementById("detail-texte");
@@ -686,6 +711,86 @@
       return true;
     }
 
+    function ligneUsage(libelle, fenetre) {
+      const ligne = document.createElement("div");
+      ligne.className = "usage-ligne";
+      const nom = document.createElement("span");
+      nom.textContent = libelle;
+      const jauge = document.createElement("div");
+      jauge.className = "jauge";
+      const pourcent = Math.min(100, Math.max(0, Number(fenetre?.utilise) || 0));
+      jauge.setAttribute("aria-label", `${libelle} : ${pourcent} % utilisés`);
+      const remplie = document.createElement("div");
+      remplie.className = pourcent >= 90 ? "jauge-remplie critique" : pourcent >= 70 ? "jauge-remplie haute" : "jauge-remplie";
+      remplie.style.width = `${pourcent}%`;
+      jauge.appendChild(remplie);
+      const texte = document.createElement("span");
+      let remise = "";
+      if (fenetre?.reinitialisee) {
+        remise = " · remis à zéro";
+      } else if (fenetre?.reinitialise_a) {
+        const instant = typeof fenetre.reinitialise_a === "number"
+          ? new Date(fenetre.reinitialise_a * 1000)
+          : new Date(fenetre.reinitialise_a);
+        if (!Number.isNaN(instant.getTime())) {
+          remise = ` · ↺ ${dateCourte(instant.toISOString())} ${heureLocale(instant.toISOString())}`;
+        }
+      }
+      texte.textContent = `${Math.round(pourcent)} %${remise}`;
+      ligne.append(nom, jauge, texte);
+      return ligne;
+    }
+
+    function blocUsage(nom, contenu, releve) {
+      const bloc = document.createElement("div");
+      bloc.className = "usage-agent";
+      const titre = document.createElement("div");
+      titre.className = "usage-nom";
+      titre.textContent = nom;
+      bloc.appendChild(titre);
+      if (contenu.length === 0) {
+        const vide = document.createElement("div");
+        vide.className = "vide";
+        vide.textContent = "Pas de relevé disponible.";
+        bloc.appendChild(vide);
+      } else {
+        contenu.forEach((element) => bloc.appendChild(element));
+        if (releve) {
+          const info = document.createElement("div");
+          info.className = "usage-releve";
+          info.textContent = `Relevé : ${dateCourte(releve)} ${heureLocale(releve)}`;
+          bloc.appendChild(info);
+        }
+      }
+      return bloc;
+    }
+
+    function afficherUsage(donnees) {
+      vider(listeUsage);
+      const codex = estObjet(donnees?.codex) ? donnees.codex : null;
+      const lignesCodex = Array.isArray(codex?.fenetres)
+        ? codex.fenetres.filter(estObjet).map((f) => ligneUsage(f.nom || "?", f))
+        : [];
+      listeUsage.appendChild(blocUsage("⚙️ Codex", lignesCodex, codex?.releve));
+      const agy = estObjet(donnees?.antigravity) ? donnees.antigravity : null;
+      const lignesAgy = [];
+      (Array.isArray(agy?.groupes) ? agy.groupes.filter(estObjet) : []).forEach((groupe) => {
+        (Array.isArray(groupe.fenetres) ? groupe.fenetres.filter(estObjet) : []).forEach((f) => {
+          lignesAgy.push(ligneUsage(`${groupe.nom || "?"} ${f.nom || ""}`, f));
+        });
+      });
+      listeUsage.appendChild(blocUsage("🔭 Antigravity", lignesAgy, agy?.releve));
+    }
+
+    async function chargerUsage() {
+      const reponse = await fetch("/api/usage", {cache: "no-store"});
+      if (!reponse.ok) throw new Error(`Réponse usage : ${reponse.status}`);
+      const donnees = await reponse.json();
+      if (!estObjet(donnees)) return false;
+      afficherUsage(donnees);
+      return true;
+    }
+
     async function boucleRafraichissement() {
       try {
         await chargerEvenements();
@@ -701,6 +806,16 @@
           noterEchec();
         }
         etatPage.prochaineAvancees = Date.now() + (succesAvancees ? 60000 : 5000);
+      }
+
+      if (Date.now() >= (etatPage.prochaineUsage || 0)) {
+        let succesUsage = false;
+        try {
+          succesUsage = await chargerUsage();
+        } catch (erreur) {
+          succesUsage = false;
+        }
+        etatPage.prochaineUsage = Date.now() + (succesUsage ? 60000 : 15000);
       }
 
       setTimeout(boucleRafraichissement, 2000);
