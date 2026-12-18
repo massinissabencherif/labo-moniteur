@@ -45,6 +45,7 @@ EFFORTS = ("low", "medium", "high", "xhigh")
 MODES_LISIBLES = {"developpement": "développement", "relecture": "relecture", "recherche": "recherche"}
 _DELAI = re.compile(r"^(\d+)([smh])$")
 _BRANCHE_IA = re.compile(r"^ia/(codex|antigravity)/")
+_MODELE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,62}$")
 
 
 class ArretDemande(Exception):
@@ -179,6 +180,7 @@ def deleguer(
     effort: str = "high",
     delai_s: int = 1800,
     cfg: Config,
+    modele: str | None = None,
 ) -> Resultat:
     mode = _valider(agent, depot, lecture, recherche, depuis, chantier)
     texte_consigne = Path(consigne).read_text(encoding="utf-8")
@@ -217,7 +219,7 @@ def deleguer(
         if agent == "codex":
             commande = [*commande_codex(espace, effort, chemin_rep), prompt]
         else:
-            commande = [*commande_agy(espace, effort, delai_s), prompt]
+            commande = [*commande_agy(espace, effort, delai_s, modele), prompt]
         raison = None
         anciens = {}
         if threading.current_thread() is threading.main_thread():
@@ -323,7 +325,10 @@ def main(argv: list[str] | None = None) -> int:
     parseur.add_argument("--depuis")
     parseur.add_argument("--effort", choices=EFFORTS, default="high")
     parseur.add_argument("--delai", default="30m")
+    parseur.add_argument("--modele", help="Antigravity seulement : modèle à utiliser (voir `agy models`)")
     args = parseur.parse_args(argv)
+    if args.modele is not None and (args.agent != "antigravity" or not _MODELE.match(args.modele)):
+        _refuser("--modele : réservé à antigravity, nom de modèle tel que donné par `agy models`")
 
     _valider(args.agent, args.repo, args.lecture, args.recherche, args.depuis, args.chantier)
     try:
@@ -333,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
     resultat = deleguer(
         args.agent, args.chantier, args.titre, args.consigne, depot=args.repo, lecture=args.lecture,
         recherche=args.recherche, depuis=args.depuis, effort=args.effort, delai_s=delai_s, cfg=charger_config(),
+        modele=args.modele,
     )
     print(f"{'Succès' if resultat.ok else 'Échec'} — rapport : {resultat.rapport}")
     if resultat.branche:

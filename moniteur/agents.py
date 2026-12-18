@@ -154,11 +154,11 @@ def commande_codex(espace: Espace, effort: str, sortie: Path) -> list[str]:
     ]
 
 
-def commande_agy(espace: Espace, effort: str, delai_s: int) -> list[str]:
+def commande_agy(espace: Espace, effort: str, delai_s: int, modele: str | None = None) -> list[str]:
     # Le mode « plan » n'exécute rien : hors développement on garde le mode par défaut, borné par les permissions.
     mode = ["--mode", "accept-edits"] if espace.mode == "developpement" else []
     return [
         str(trouver_agy()), "--output-format", "stream-json", "--sandbox", *mode,
         "--effort", effort, "--settings", settings_agy(espace.mode, espace.dossier, python_du_depot(espace.depot)),
-        "--print-timeout", f"{delai_s}s", "-p",
+        "--print-timeout", f"{delai_s}s", *(["--model", modele] if modele else []), "-p",
     ]

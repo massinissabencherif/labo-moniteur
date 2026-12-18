@@ -287,3 +287,10 @@ def test_arret_par_sigterm_produit_un_rapport_et_ferme_la_session(depot, cfg_lab
     rapport = next(dossier.glob("*-codex-arret/rapport.md")).read_text(encoding="utf-8")
     assert "échec : arrêtée" in rapport
     assert _journal(cfg_labo)[-1]["statut"] == "inactif"
+
+
+def test_modele_refuse_pour_codex_et_valide_pour_agy():
+    with pytest.raises(SystemExit):
+        main(["codex", "--chantier", "x", "--titre", "t", "--consigne", "c.md", "--recherche", "--modele", "claude-opus-5-5-high"])
+    with pytest.raises(SystemExit):
+        main(["antigravity", "--chantier", "x", "--titre", "t", "--consigne", "c.md", "--recherche", "--modele", "rm -rf"])

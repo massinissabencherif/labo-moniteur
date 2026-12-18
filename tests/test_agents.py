@@ -177,3 +177,13 @@ def test_python_du_depot_permis_a_antigravity(tmp_path):
     texte = preambule("antigravity", "developpement", python)
     assert f"{python} -m pytest -q" in texte and "PYTHONPATH" in texte
     assert str(python) not in preambule("codex", "developpement", python)
+
+
+def test_commande_agy_avec_modele(tmp_path, maison):
+    """Antigravity peut utiliser un autre modèle (quota séparé, ex. Claude) : --model passé tel quel."""
+    binaire = maison / ".gemini" / "bin" / "agy"
+    binaire.parent.mkdir(parents=True)
+    binaire.write_text("#!/bin/sh\n", encoding="utf-8")
+    cmd = commande_agy(_espace(tmp_path, "developpement"), "high", 60, modele="claude-opus-5-5-high")
+    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5-high"
+    assert "--model" not in commande_agy(_espace(tmp_path, "developpement"), "high", 60)
