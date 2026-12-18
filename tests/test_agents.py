@@ -187,3 +187,8 @@ def test_commande_agy_avec_modele(tmp_path, maison):
     cmd = commande_agy(_espace(tmp_path, "developpement"), "high", 60, modele="claude-opus-5-5-high")
     assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5-high"
     assert "--model" not in commande_agy(_espace(tmp_path, "developpement"), "high", 60)
+
+
+def test_preambule_agy_interdit_les_chaines_detournees():
+    texte = preambule("antigravity", "developpement")
+    assert "xargs" in texte and "chaque commande d'une chaîne" in texte

@@ -132,6 +132,9 @@ def _commandes_agy(agent: str, mode: str, python: Path | None = None) -> list[st
         *tests,
         "Toute autre commande arrête immédiatement ta session, sans compte rendu : pour lire, créer ou "
         "modifier des fichiers, préfère tes outils de fichiers.",
+        "Vérifie chaque commande d'une chaîne (`|`, `&&`, `;`) : toutes doivent être dans la liste. "
+        "`xargs`, `sh`, `bash`, `env`, `awk` et les sous-shells `$( )` sont refusés ; pour compter ou parcourir "
+        "des fichiers, utilise `rg`, `wc` sur des fichiers nommés, ou tes outils de fichiers.",
         "",
     ]
 
