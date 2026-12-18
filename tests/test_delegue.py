@@ -245,3 +245,20 @@ def test_developpement_sans_changement_ne_laisse_pas_de_branche(depot, cfg_labo,
     assert resultat.ok and resultat.branche is None
     assert "ia/codex/essai" not in git(depot, "branch", "--list")
     assert "| Branche | — (aucun changement) |" in resultat.rapport.read_text(encoding="utf-8")
+
+
+def test_resultat_json_lisible_par_une_machine(depot, cfg_labo, consigne):
+    """L'Atelier lit resultat.json plutôt que le rapport Markdown."""
+    resultat = _deleguer(cfg_labo, consigne, depot)
+    donnees = json.loads((resultat.rapport.parent / "resultat.json").read_text(encoding="utf-8"))
+    assert donnees["ok"] is True and donnees["raison"] is None
+    assert donnees["branche"] == "ia/codex/essai" and donnees["agent"] == "codex" and donnees["mode"] == "developpement"
+    assert isinstance(donnees["duree_s"], int) and isinstance(donnees["jetons"], int)
+    assert donnees["rapport"] == "rapport.md"
+
+
+def test_resultat_json_en_echec(depot, cfg_labo, consigne, monkeypatch):
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_MODE", "echec")
+    resultat = _deleguer(cfg_labo, consigne, depot)
+    donnees = json.loads((resultat.rapport.parent / "resultat.json").read_text(encoding="utf-8"))
+    assert donnees["ok"] is False and "code 1" in donnees["raison"] and donnees["branche"] is None

@@ -274,6 +274,12 @@ def deleguer(
         "Résultat": "succès" if ok else f"échec : {raison}",
     }, compte_rendu, stat, annexes)
 
+    # Résultat lisible par une machine (l'Atelier), à côté du rapport Markdown destiné aux humains.
+    (dossier / "resultat.json").write_text(json.dumps({
+        "ok": ok, "raison": raison, "agent": agent, "mode": mode, "chantier": chantier, "titre": titre,
+        "branche": branche, "duree_s": duree, "jetons": traducteur.jetons, "rapport": rapport.name,
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
     journaliser(nouvel_evenement(agent, "delegation" if ok else "erreur",
                                  f"Fin : {titre} ({'succès' if ok else 'échec'})",
                                  detail=str(rapport) if ok else f"{raison}\n{rapport}", projet=projet,
