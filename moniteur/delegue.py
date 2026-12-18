@@ -47,6 +47,14 @@ _DELAI = re.compile(r"^(\d+)([smh])$")
 _BRANCHE_IA = re.compile(r"^ia/(codex|antigravity)/")
 
 
+class ArretDemande(Exception):
+    """La délégation a reçu SIGTERM ou SIGHUP : elle s'arrête proprement (rapport d'échec, session fermée)."""
+
+
+def _signal_arret(signum, _frame) -> None:
+    raise ArretDemande(signal.Signals(signum).name)
+
+
 @dataclass
 class Resultat:
     ok: bool
@@ -211,14 +219,24 @@ def deleguer(
         else:
             commande = [*commande_agy(espace, effort, delai_s), prompt]
         raison = None
+        anciens = {}
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGTERM, signal.SIGHUP):
+                anciens[sig] = signal.signal(sig, _signal_arret)
         try:
             code, depasse = _lancer(commande, espace.dossier, traducteur, journaliser, delai_s, err)
+        except ArretDemande as exc:
+            code, depasse = -1, False
+            raison = f"arrêtée ({exc})"
         except OSError as exc:
             code, depasse = -1, False
             err.write(f"lancement impossible : {exc}\n")
         except Exception as exc:  # noqa: BLE001 — toujours finir par un rapport et un statut
             code, depasse = -1, False
             raison = f"erreur interne : {exc!r}"
+        finally:
+            for sig, ancien in anciens.items():
+                signal.signal(sig, ancien)
     duree = round(time.monotonic() - debut)
 
     if raison is None and depasse:

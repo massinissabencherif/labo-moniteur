@@ -262,3 +262,28 @@ def test_resultat_json_en_echec(depot, cfg_labo, consigne, monkeypatch):
     resultat = _deleguer(cfg_labo, consigne, depot)
     donnees = json.loads((resultat.rapport.parent / "resultat.json").read_text(encoding="utf-8"))
     assert donnees["ok"] is False and "code 1" in donnees["raison"] and donnees["branche"] is None
+
+
+def test_arret_par_sigterm_produit_un_rapport_et_ferme_la_session(depot, cfg_labo, consigne, monkeypatch, tmp_path):
+    """Une délégation arrêtée (SIGTERM) écrit un rapport d'échec et marque la session inactive dans le journal."""
+    import os, signal, subprocess, sys
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_MODE", "dort")
+    script = tmp_path / "lancer.py"
+    script.write_text(
+        "from pathlib import Path\nfrom moniteur.delegue import deleguer\nfrom moniteur.config import Config\n"
+        f"cfg = Config(dossier=Path({str(cfg_labo.dossier)!r}), hub=Path({str(cfg_labo.hub)!r}),"
+        f" racines=tuple(Path(r) for r in {[str(r) for r in cfg_labo.racines]!r}), projet_courant='veille-ia', port=8765)\n"
+        f"deleguer('codex', 'test', 'arret', Path({str(consigne)!r}), depot=Path({str(depot)!r}), lecture=False,"
+        " recherche=False, depuis=None, effort='low', delai_s=600, cfg=cfg)\n", encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    proc = subprocess.Popen([sys.executable, str(script)], env=env)
+    dossier = cfg_labo.hub / "delegations" / "test"
+    for _ in range(100):
+        time.sleep(0.1)
+        if any(e.get("statut") == "actif" for e in _journal(cfg_labo)):
+            break
+    proc.send_signal(signal.SIGTERM)
+    proc.wait(timeout=20)
+    rapport = next(dossier.glob("*-codex-arret/rapport.md")).read_text(encoding="utf-8")
+    assert "échec : arrêtée" in rapport
+    assert _journal(cfg_labo)[-1]["statut"] == "inactif"
