@@ -109,7 +109,8 @@ sur la branche avant la relecture et indique le résultat dans la consigne de re
 Quotas : `~/.gemini/bin/agy usage` pour Antigravity ; les jetons de chaque délégation sont dans le rapport.
 Antigravity a deux quotas séparés : Gemini (par défaut) et « Claude and GPT ». Gemini épuisé →
 `ia-delegue antigravity … --modele claude-opus-5-5-high` (liste : `~/.gemini/bin/agy models`) plutôt que d'attendre
-ou de charger Codex.
+ou de charger Codex. Attention : ce quota Claude est **petit** (« 5-hour third-party usage limit », épuisé en ~7 min
+de développement le 2026-12-20, malgré « 100 % » affiché) : à réserver aux recherches et relectures courtes.
 
 ## Erreurs fréquentes
 
