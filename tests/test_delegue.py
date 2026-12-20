@@ -294,3 +294,19 @@ def test_modele_refuse_pour_codex_et_valide_pour_agy():
         main(["codex", "--chantier", "x", "--titre", "t", "--consigne", "c.md", "--recherche", "--modele", "claude-opus-5-5-high"])
     with pytest.raises(SystemExit):
         main(["antigravity", "--chantier", "x", "--titre", "t", "--consigne", "c.md", "--recherche", "--modele", "rm -rf"])
+
+
+def test_agent_muet_arrete_sans_attendre_le_delai(depot, cfg_labo, consigne, monkeypatch):
+    """Un agent qui n'écrit plus rien pendant `silence_s` est arrêté (cas réel : Mac en veille, session figée)."""
+    monkeypatch.setenv("LABO_IA_AGENT_FAUX_MODE", "dort")
+    debut = time.monotonic()
+    resultat = _deleguer(cfg_labo, consigne, depot, delai_s=600, silence_s=2)
+    assert time.monotonic() - debut < 15
+    assert not resultat.ok
+    assert "sans nouvelles" in resultat.rapport.read_text(encoding="utf-8")
+    assert _journal(cfg_labo)[-1]["statut"] == "inactif"
+
+
+def test_silence_invalide_refuse():
+    with pytest.raises(SystemExit):
+        main(["codex", "--chantier", "x", "--titre", "t", "--consigne", "c.md", "--recherche", "--silence", "0s"])

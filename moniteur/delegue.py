@@ -110,25 +110,44 @@ def _dossier_delegation(cfg: Config, chantier: str, agent: str, slug: str) -> Pa
     return dossier
 
 
-def _lancer(commande: list[str], cwd: Path, traducteur, ctx_ecrire, delai_s: int, stderr_fichier) -> tuple[int, bool]:
-    """Lance l'agent, traduit sa sortie au fil de l'eau. Renvoie (code de retour, délai dépassé)."""
+def _lancer(commande: list[str], cwd: Path, traducteur, ctx_ecrire, delai_s: int, stderr_fichier,
+            silence_s: int = 900) -> tuple[int, bool, bool]:
+    """Lance l'agent, traduit sa sortie au fil de l'eau.
+
+    Renvoie (code de retour, délai dépassé, agent muet depuis `silence_s` secondes).
+    """
     processus = subprocess.Popen(
         commande, cwd=cwd, env=env_agent(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=stderr_fichier, text=True, encoding="utf-8", errors="replace", start_new_session=True,
     )
-    depasse = threading.Event()
+    depasse, muet, fini = threading.Event(), threading.Event(), threading.Event()
+    derniere = [time.monotonic()]
 
     def tuer() -> None:
-        depasse.set()
         try:
             os.killpg(processus.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
 
-    minuteur = threading.Timer(delai_s, tuer)
+    def delai_ecoule() -> None:
+        depasse.set()
+        tuer()
+
+    def guetter_silence() -> None:
+        # Un agent sans aucune sortie depuis `silence_s` est considéré comme figé (ex. Mac en veille).
+        while not fini.wait(min(5.0, max(silence_s / 4, 0.2))):
+            if time.monotonic() - derniere[0] > silence_s:
+                muet.set()
+                tuer()
+                return
+
+    minuteur = threading.Timer(delai_s, delai_ecoule)
     minuteur.start()
+    guetteur = threading.Thread(target=guetter_silence, daemon=True)
+    guetteur.start()
     try:
         for ligne in processus.stdout:
+            derniere[0] = time.monotonic()
             try:
                 donnees = json.loads(ligne)
             except json.JSONDecodeError:
@@ -147,7 +166,8 @@ def _lancer(commande: list[str], cwd: Path, traducteur, ctx_ecrire, delai_s: int
         raise
     finally:
         minuteur.cancel()
-    return code, depasse.is_set()
+        fini.set()
+    return code, depasse.is_set(), muet.is_set() and not depasse.is_set()
 
 
 def _ajouter_notes(chantier_dossier: Path, agent: str, titre: str, texte: str) -> None:
@@ -181,6 +201,7 @@ def deleguer(
     delai_s: int = 1800,
     cfg: Config,
     modele: str | None = None,
+    silence_s: int = 900,
 ) -> Resultat:
     mode = _valider(agent, depot, lecture, recherche, depuis, chantier)
     texte_consigne = Path(consigne).read_text(encoding="utf-8")
@@ -226,15 +247,15 @@ def deleguer(
             for sig in (signal.SIGTERM, signal.SIGHUP):
                 anciens[sig] = signal.signal(sig, _signal_arret)
         try:
-            code, depasse = _lancer(commande, espace.dossier, traducteur, journaliser, delai_s, err)
+            code, depasse, muet = _lancer(commande, espace.dossier, traducteur, journaliser, delai_s, err, silence_s)
         except ArretDemande as exc:
-            code, depasse = -1, False
+            code, depasse, muet = -1, False, False
             raison = f"arrêtée ({exc})"
         except OSError as exc:
-            code, depasse = -1, False
+            code, depasse, muet = -1, False, False
             err.write(f"lancement impossible : {exc}\n")
         except Exception as exc:  # noqa: BLE001 — toujours finir par un rapport et un statut
-            code, depasse = -1, False
+            code, depasse, muet = -1, False, False
             raison = f"erreur interne : {exc!r}"
         finally:
             for sig, ancien in anciens.items():
@@ -243,6 +264,8 @@ def deleguer(
 
     if raison is None and depasse:
         raison = f"délai dépassé ({delai_s} s)"
+    elif raison is None and muet:
+        raison = f"agent sans nouvelles depuis {silence_s} s (figé), arrêté"
     elif raison is None and code != 0:
         raison = f"l'agent s'est terminé avec le code {code}"
 
@@ -326,6 +349,7 @@ def main(argv: list[str] | None = None) -> int:
     parseur.add_argument("--effort", choices=EFFORTS, default="high")
     parseur.add_argument("--delai", default="30m")
     parseur.add_argument("--modele", help="Antigravity seulement : modèle à utiliser (voir `agy models`)")
+    parseur.add_argument("--silence", default="15m", help="arrêter un agent muet depuis cette durée (ex. 15m)")
     args = parseur.parse_args(argv)
     if args.modele is not None and (args.agent != "antigravity" or not _MODELE.match(args.modele)):
         _refuser("--modele : réservé à antigravity, nom de modèle tel que donné par `agy models`")
@@ -333,12 +357,15 @@ def main(argv: list[str] | None = None) -> int:
     _valider(args.agent, args.repo, args.lecture, args.recherche, args.depuis, args.chantier)
     try:
         delai_s = analyser_delai(args.delai)
+        silence_s = analyser_delai(args.silence)
+        if silence_s <= 0:
+            raise ValueError("--silence doit être positif")
     except ValueError as exc:
         _refuser(str(exc))
     resultat = deleguer(
         args.agent, args.chantier, args.titre, args.consigne, depot=args.repo, lecture=args.lecture,
         recherche=args.recherche, depuis=args.depuis, effort=args.effort, delai_s=delai_s, cfg=charger_config(),
-        modele=args.modele,
+        modele=args.modele, silence_s=silence_s,
     )
     print(f"{'Succès' if resultat.ok else 'Échec'} — rapport : {resultat.rapport}")
     if resultat.branche:
